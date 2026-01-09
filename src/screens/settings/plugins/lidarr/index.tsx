@@ -1,225 +1,290 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-    View,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    ScrollView,
-    FlatList,
-    StyleSheet,
-    Appearance,
-    Pressable,
-    Animated,
-    Easing,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  FlatList,
+  StyleSheet,
+  Appearance,
+  Pressable,
+  Animated,
+  Easing,
 } from 'react-native';
-import { useLidarr } from '@/contexts/LidarrContext';
-import { useRouter } from 'expo-router';
-import { MaterialIcons, Ionicons } from '@expo/vector-icons';
+import { useDispatch, useSelector } from 'react-redux';
+import { MaterialIcons } from '@expo/vector-icons';
 import { Loader2 } from 'lucide-react-native';
 import { toast } from '@backpackapp-io/react-native-toast';
-import { useSelector } from 'react-redux';
+
+import Header from '../../components/Header';
+import * as lidarr from '@/api/lidarr';
+
+import {
+  selectLidarrServerUrl,
+  selectLidarrApiKey,
+  selectLidarrAuthenticated,
+  selectLidarrConfig,
+} from '@/utils/redux/selectors/lidarrSelectors';
+import {
+  setServerUrl,
+  setApiKey,
+  setAuthenticated,
+  disconnect,
+} from '@/utils/redux/slices/lidarrSlice';
 import { selectThemeColor } from '@/utils/redux/selectors/settingsSelectors';
 
 const LidarrView: React.FC = () => {
-    const { serverUrl, apiKey, isAuthenticated, setServerUrl, setApiKey, pingServer, disconnect, queue, startQueuePolling, stopQueuePolling } = useLidarr();
-    const themeColor = useSelector(selectThemeColor);
-    const router = useRouter();
-    const colorScheme = Appearance.getColorScheme();
-    const isDarkMode = colorScheme === 'dark';
-    const [isLoading, setIsLoading] = useState(false);
-    const [expandedItemId, setExpandedItemId] = useState<number | null>(null);
-    const [loadingQueue, setLoadingQueue] = useState(true);
+  const dispatch = useDispatch();
+  const themeColor = useSelector(selectThemeColor);
 
-    useEffect(() => {
-        startQueuePolling();
-        setLoadingQueue(true);
-        const timeout = setTimeout(() => setLoadingQueue(false), 1500);
-        return () => {
-            stopQueuePolling();
-            clearTimeout(timeout);
-        };
-    }, []);
+  const serverUrl = useSelector(selectLidarrServerUrl);
+  const apiKey = useSelector(selectLidarrApiKey);
+  const isAuthenticated = useSelector(selectLidarrAuthenticated);
+  const config = useSelector(selectLidarrConfig);
 
-    const spinAnim = useRef(new Animated.Value(0)).current;
+  const isDarkMode = Appearance.getColorScheme() === 'dark';
 
-    useEffect(() => {
-        Animated.loop(
-            Animated.timing(spinAnim, {
-                toValue: 1,
-                duration: 1000,
-                easing: Easing.linear,
-                useNativeDriver: true,
-            })
-        ).start();
-    }, []);
+  const [isLoading, setIsLoading] = useState(false);
+  const [queue, setQueue] = useState<any[]>([]);
+  const [loadingQueue, setLoadingQueue] = useState(false);
+  const [expandedItemId, setExpandedItemId] = useState<number | null>(null);
 
-    const spin = spinAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '360deg'],
-    });
+  const previousQueueRef = useRef<any[]>([]);
+  const pollingRef = useRef<NodeJS.Timeout | null>(null);
+  
+  const spinAnim = useRef(new Animated.Value(0)).current;
 
-    const handlePing = async () => {
-        setIsLoading(true);
-        try {
-            await pingServer();
-            toast.success('Lidarr connection successful.');
-        } catch {
-            toast.error('Failed to connect.');
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  useEffect(() => {
+    Animated.loop(
+      Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 1000,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    ).start();
+  }, []);
 
-    const handleDisconnect = () => {
-        disconnect();
-        toast('Disconnected from Lidarr.');
-    };
+  const spin = spinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
-    const toggleExpand = (id: number) => {
-        setExpandedItemId(expandedItemId === id ? null : id);
-    };
+  const pollQueue = async () => {
+    if (!isAuthenticated) return;
 
-    const renderDownloadItem = ({ item }) => {
-        const totalSize = item.size || 1;
-        const sizeLeft = item.sizeleft || 0;
-        const progress = Math.min(1, (totalSize - sizeLeft) / totalSize);
-        const percent = Math.round(progress * 100);
-
-        const hasWarnings = item.statusMessages?.length > 0;
-        const isExpanded = expandedItemId === item.id;
-        const downloadState = item.trackedDownloadState || item.status || 'unknown';
-
-        return (
-            <View style={styles.itemContainer}>
-                <Pressable onPress={() => hasWarnings && toggleExpand(item.id)}>
-                    <View style={styles.itemInfo}>
-                        <Text style={[styles.albumTitle, isDarkMode && styles.albumTitleDark]}>
-                            {item.album?.title || item.title || 'Unknown Album'}
-                        </Text>
-                        <Text style={[styles.artistName, isDarkMode && styles.artistNameDark]}>
-                            {item.artist?.artistName || item.artistName || 'Unknown Artist'}
-                        </Text>
-
-                        <Text style={[styles.status, isDarkMode && styles.statusDark]}>
-                            {downloadState === 'importFailed' ? 'Import Failed' : `Status: ${downloadState}`} ({percent}%)
-                        </Text>
-
-                        <View style={[styles.progressBarBackground, isDarkMode && styles.progressBarBackgroundDark]}>
-                            <View style={[styles.progressBarFill, { backgroundColor: themeColor, width: `${percent}%` }]} />
-                        </View>
-
-                        {hasWarnings && isExpanded && (
-                            <View style={[styles.warningContainer, isDarkMode && styles.warningContainerDark]}>
-                                {item.statusMessages.map((msg, idx) => (
-                                    <View key={idx} style={styles.warningItem}>
-                                        <Text style={[styles.warningTitle, isDarkMode && styles.warningTitleDark]}>
-                                            {msg.title}
-                                        </Text>
-                                        {msg.messages?.map((m, i) => (
-                                            <Text key={i} style={[styles.warningMessage, isDarkMode && styles.warningMessageDark]}>
-                                                • {m}
-                                            </Text>
-                                        ))}
-                                    </View>
-                                ))}
-                            </View>
-                        )}
-                    </View>
-                </Pressable>
-            </View>
+    try {
+      const { currentQueue, finishedItems } =
+        await lidarr.fetchQueueWithDiff(
+          config,
+          previousQueueRef.current
         );
+
+      previousQueueRef.current = currentQueue;
+      setQueue(currentQueue);
+
+      if (finishedItems.length > 0) {
+        toast('Download complete!');
+      }
+    } catch {
+      console.warn('Queue polling failed');
+    }
+  };
+
+  useEffect(() => {
+    // HARD STOP when not fully connected
+    if (!config.serverUrl || !config.apiKey || !isAuthenticated) {
+      setQueue([]);
+      previousQueueRef.current = [];
+      setLoadingQueue(false);
+
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
+      return;
+    }
+
+    setLoadingQueue(true);
+    pollQueue().finally(() => setLoadingQueue(false));
+
+    pollingRef.current = setInterval(pollQueue, 10000);
+
+    return () => {
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
     };
+  }, [config.serverUrl, config.apiKey, isAuthenticated]);
+
+  const handlePing = async () => {
+    setIsLoading(true);
+    try {
+      await lidarr.testConnection(config);
+      dispatch(setAuthenticated(true));
+      toast.success('Lidarr connection successful.');
+    } catch {
+      dispatch(setAuthenticated(false));
+      setQueue([]);
+      previousQueueRef.current = [];
+      toast.error('Failed to connect.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDisconnect = () => {
+    dispatch(disconnect());
+    setQueue([]);
+    previousQueueRef.current = [];
+    toast('Disconnected from Lidarr.');
+  };
+
+  const toggleExpand = (id: number) => {
+    setExpandedItemId(expandedItemId === id ? null : id);
+  };
+
+  const renderDownloadItem = ({ item }) => {
+    const totalSize = item.size || 1;
+    const sizeLeft = item.sizeleft || 0;
+    const progress = Math.min(1, (totalSize - sizeLeft) / totalSize);
+    const percent = Math.round(progress * 100);
+
+    const hasWarnings = item.statusMessages?.length > 0;
+    const isExpanded = expandedItemId === item.id;
+    const downloadState =
+      item.trackedDownloadState || item.status || 'unknown';
 
     return (
-        <SafeAreaView style={[styles.container, isDarkMode && styles.containerDark]}>
-            <View style={styles.header}>
-                <TouchableOpacity
-                    onPress={() => router.back()}
-                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                >
-                    <Ionicons name="chevron-back" size={24} color={isDarkMode ? '#fff' : '#000'} />
-                </TouchableOpacity>
+      <View style={styles.itemContainer}>
+        <Pressable onPress={() => hasWarnings && toggleExpand(item.id)}>
+          <Text style={[styles.albumTitle, isDarkMode && styles.albumTitleDark]}>
+            {item.album?.title || item.title || 'Unknown Album'}
+          </Text>
 
-                <Text style={[styles.headerTitle, isDarkMode && styles.headerTitleDark]}>
-                    Lidarr
+          <Text style={[styles.artistName, isDarkMode && styles.artistNameDark]}>
+            {item.artist?.artistName || item.artistName || 'Unknown Artist'}
+          </Text>
+
+          <Text style={[styles.status, isDarkMode && styles.statusDark]}>
+            {downloadState} ({percent}%)
+          </Text>
+
+          <View style={[
+            styles.progressBarBackground,
+            isDarkMode && styles.progressBarBackgroundDark,
+          ]}>
+            <View
+              style={[
+                styles.progressBarFill,
+                { backgroundColor: themeColor, width: `${percent}%` },
+              ]}
+            />
+          </View>
+
+          {hasWarnings && isExpanded && (
+            <View style={[
+              styles.warningContainer,
+              isDarkMode && styles.warningContainerDark,
+            ]}>
+              {item.statusMessages.map((msg, idx) => (
+                <Text
+                  key={idx}
+                  style={[
+                    styles.warningMessage,
+                    isDarkMode && styles.warningMessageDark,
+                  ]}
+                >
+                  • {msg.title}
                 </Text>
+              ))}
             </View>
-
-
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                {/* Server Settings */}
-                <View style={[styles.section, isDarkMode && styles.sectionDark]}>
-                    <Text style={[styles.label, isDarkMode && styles.labelDark]}>Server URL</Text>
-                    <TextInput
-                        value={serverUrl}
-                        onChangeText={setServerUrl}
-                        placeholder="Enter Lidarr URL"
-                        placeholderTextColor="#888"
-                        style={[styles.input, isDarkMode && styles.inputDark]}
-                    />
-
-                    <Text style={[styles.label, isDarkMode && styles.labelDark]}>API Key</Text>
-                    <TextInput
-                        value={apiKey}
-                        onChangeText={setApiKey}
-                        placeholder="Enter API Key"
-                        placeholderTextColor="#888"
-                        secureTextEntry
-                        style={[styles.input, isDarkMode && styles.inputDark]}
-                    />
-
-                    <TouchableOpacity style={styles.row} onPress={handlePing}>
-                        <Text style={[styles.rowText, isDarkMode && styles.rowTextDark]}>Connectivity</Text>
-                        {isLoading ? (
-                            <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                                <Loader2 size={20} color={themeColor} />
-                            </Animated.View>
-                        ) : (
-                            <MaterialIcons
-                                name={isAuthenticated ? 'check-circle' : 'cancel'}
-                                size={20}
-                                color={isAuthenticated ? 'green' : 'red'}
-                            />
-                        )}
-                    </TouchableOpacity>
-                </View>
-
-                {/* Downloads List */}
-                <View style={[styles.section, isDarkMode && styles.sectionDark]}>
-                    <Text style={[styles.label, isDarkMode && styles.labelDark]}>Queue</Text>
-
-                    {loadingQueue ? (
-                        <View style={{ marginTop: 20, alignItems: 'center', justifyContent: 'center' }}>
-                            <Animated.View style={{ transform: [{ rotate: spin }] }}>
-                                <Loader2 size={32} color={isDarkMode ? '#fff' : '#000'} />
-                            </Animated.View>
-                        </View>
-                    ) : queue.length === 0 ? (
-                        <Text style={[styles.emptyText, isDarkMode && styles.emptyTextDark]}>
-                            Nothing downloading yet. Albums will show up here once started!
-                        </Text>
-                    ) : (
-                        <FlatList
-                            data={queue}
-                            keyExtractor={(item) => item.id.toString()}
-                            renderItem={renderDownloadItem}
-                            scrollEnabled={false}
-                        />
-                    )}
-                </View>
-
-                {/* Disconnect */}
-                <TouchableOpacity
-                    style={[styles.disconnectButton, isDarkMode && styles.disconnectButtonDark]}
-                    onPress={handleDisconnect}
-                >
-                    <MaterialIcons name="logout" size={20} color="#fff" style={{ marginRight: 8 }} />
-                    <Text style={styles.disconnectButtonText}>Disconnect</Text>
-                </TouchableOpacity>
-            </ScrollView>
-        </SafeAreaView>
+          )}
+        </Pressable>
+      </View>
     );
+  };
+
+  return (
+    <SafeAreaView style={[styles.container, isDarkMode && styles.containerDark]}>
+      <Header title="Lidarr" />
+
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        <View style={[styles.section, isDarkMode && styles.sectionDark]}>
+          <Text style={[styles.label, isDarkMode && styles.labelDark]}>
+            Server URL
+          </Text>
+          <TextInput
+            value={serverUrl}
+            onChangeText={(v) => dispatch(setServerUrl(v))}
+            style={[styles.input, isDarkMode && styles.inputDark]}
+          />
+
+          <Text style={[styles.label, isDarkMode && styles.labelDark]}>
+            API Key
+          </Text>
+          <TextInput
+            value={apiKey}
+            onChangeText={(v) => dispatch(setApiKey(v))}
+            secureTextEntry
+            style={[styles.input, isDarkMode && styles.inputDark]}
+          />
+
+          <TouchableOpacity style={styles.row} onPress={handlePing}>
+            <Text style={[styles.rowText, isDarkMode && styles.rowTextDark]}>
+              Connectivity
+            </Text>
+
+            {isLoading ? (
+              <Animated.View style={{ transform: [{ rotate: spin }] }}>
+                <Loader2 size={20} color={themeColor} />
+              </Animated.View>
+            ) : (
+              <MaterialIcons
+                name={isAuthenticated ? 'check-circle' : 'cancel'}
+                size={20}
+                color={isAuthenticated ? 'green' : 'red'}
+              />
+            )}
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.section, isDarkMode && styles.sectionDark]}>
+          <Text style={[styles.label, isDarkMode && styles.labelDark]}>
+            Queue
+          </Text>
+
+          {loadingQueue ? (
+            <Animated.View style={{ alignItems: 'center', marginTop: 20, transform: [{ rotate: spin }] }}>
+              <Loader2 size={32} color={isDarkMode ? '#fff' : '#000'} />
+            </Animated.View>
+          ) : queue.length === 0 ? (
+            <Text style={[styles.emptyText, isDarkMode && styles.emptyTextDark]}>
+              Nothing downloading yet.
+            </Text>
+          ) : (
+            <FlatList
+              data={queue}
+              keyExtractor={(i) => i.id.toString()}
+              renderItem={renderDownloadItem}
+              scrollEnabled={false}
+            />
+          )}
+        </View>
+
+        <TouchableOpacity
+          style={[styles.disconnectButton, isDarkMode && styles.disconnectButtonDark]}
+          onPress={handleDisconnect}
+        >
+          <MaterialIcons name="logout" size={20} color="#fff" />
+          <Text style={styles.disconnectButtonText}>Disconnect</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
 };
 
 export default LidarrView;
@@ -227,13 +292,13 @@ export default LidarrView;
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#fff' },
     containerDark: { backgroundColor: '#000' },
-        header: {
+    header: {
         flexDirection: 'row',
         alignItems: 'center',
         padding: 16,
         paddingTop: 6,
     },
-    headerDark: { 
+    headerDark: {
         // No background, keep it transparent like OpenAI
     },
     headerTitle: {
