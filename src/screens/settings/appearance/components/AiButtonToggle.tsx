@@ -59,7 +59,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     paddingVertical: 16,
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: 10
   },
   sectionDark: {
     backgroundColor: '#111',
