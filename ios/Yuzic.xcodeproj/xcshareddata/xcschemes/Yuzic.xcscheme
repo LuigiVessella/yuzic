@@ -15,9 +15,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "yuzic.app"
-               BlueprintName = "yuzic"
-               ReferencedContainer = "container:yuzic.xcodeproj">
+               BuildableName = "Yuzic.app"
+               BlueprintName = "Yuzic"
+               ReferencedContainer = "container:Yuzic.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -33,9 +33,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "yuzicTests.xctest"
-               BlueprintName = "yuzicTests"
-               ReferencedContainer = "container:yuzic.xcodeproj">
+               BuildableName = "YuzicTests.xctest"
+               BlueprintName = "YuzicTests"
+               ReferencedContainer = "container:Yuzic.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -55,9 +55,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "yuzic.app"
-            BlueprintName = "yuzic"
-            ReferencedContainer = "container:yuzic.xcodeproj">
+            BuildableName = "Yuzic.app"
+            BlueprintName = "Yuzic"
+            ReferencedContainer = "container:Yuzic.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -72,9 +72,9 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "yuzic.app"
-            BlueprintName = "yuzic"
-            ReferencedContainer = "container:yuzic.xcodeproj">
+            BuildableName = "Yuzic.app"
+            BlueprintName = "Yuzic"
+            ReferencedContainer = "container:Yuzic.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>
