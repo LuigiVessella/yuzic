@@ -7,35 +7,27 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useSelector } from 'react-redux';
+
+import { AlbumBase } from '@/types';
 import AlbumOptions from '@/components/options/AlbumOptions';
-import ExternalAlbumOptions from '@/components/options/ExternalAlbumOptions';
 import { selectThemeColor } from '@/utils/redux/selectors/settingsSelectors';
 import { MediaImage } from '@/components/MediaImage';
 import { useTheme } from '@/hooks/useTheme';
-import { AlbumBase, ExternalAlbumBase } from '@/types';
-
-type AlbumRowItem =
-  | (AlbumBase & { source: 'owned' })
-  | (ExternalAlbumBase & { source: 'external' });
 
 type Props = {
-  album: AlbumRowItem;
-  artistName: string;
-  onPress?: (album: AlbumRowItem) => void;
+  album: AlbumBase;
+  onPress?: (album: AlbumBase) => void;
 };
 
-const AlbumRow: React.FC<Props> = ({ album, artistName, onPress }) => {
+const AlbumRow: React.FC<Props> = ({ album, onPress }) => {
   const { isDarkMode } = useTheme();
   const themeColor = useSelector(selectThemeColor);
-
-  const isExternal = album.source === 'external';
 
   return (
     <View style={styles.wrapper}>
       <View style={styles.albumItem}>
         <TouchableOpacity
           style={styles.albumContent}
-          disabled={isExternal}
           onPress={() => onPress?.(album)}
         >
           <MediaImage
@@ -68,23 +60,14 @@ const AlbumRow: React.FC<Props> = ({ album, artistName, onPress }) => {
         </TouchableOpacity>
 
         <View style={styles.optionsContainer}>
-          {!isExternal && (
-            <MaterialIcons
-              name="check-circle"
-              size={20}
-              color={themeColor}
-              style={{ marginRight: 8 }}
-            />
-          )}
+          <MaterialIcons
+            name="check-circle"
+            size={20}
+            color={themeColor}
+            style={{ marginRight: 8 }}
+          />
 
-          {isExternal ? (
-            <ExternalAlbumOptions
-              selectedAlbumTitle={album.title}
-              selectedAlbumArtist={artistName}
-            />
-          ) : (
-            <AlbumOptions selectedAlbumId={album.id} />
-          )}
+          <AlbumOptions selectedAlbumId={album.id} />
         </View>
       </View>
     </View>
