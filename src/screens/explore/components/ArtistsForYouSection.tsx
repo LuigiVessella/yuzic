@@ -5,29 +5,28 @@ import { useNavigation } from '@react-navigation/native'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '@/hooks/useTheme'
 import { usePrefetchCovers } from '@/hooks/usePrefetchCovers'
+import { prefetchCovers } from '@/utils/images/imageCache'
+import { useSimilarContent } from '@/features/explore/hooks/useSimilarContent'
 import MediaTile from './MediaTile'
 import ExploreLoadingTiles from './ExploreLoadingTiles'
-import { ExternalArtistBase } from '@/types'
-import { prefetchCovers } from '@/utils/images/imageCache'
+import type { ExternalArtistBase } from '@/types'
 
 const H_PADDING = 16
 const VISIBLE_ITEMS = 2.5
 
-type Props = {
-  data: ExternalArtistBase[]
-  ready: boolean
-}
-
-export default function ArtistsForYouSection({ data, ready }: Props) {
+export default function ArtistsForYouSection() {
   const navigation = useNavigation<any>()
   const { t } = useTranslation()
   const { isDarkMode } = useTheme()
+  const { artists, artistsReady } = useSimilarContent()
+
   const screenWidth = Dimensions.get('window').width
   const gridGap = 12
-
   const gridItemWidth = (screenWidth - H_PADDING * 2 - gridGap * 2) / VISIBLE_ITEMS
-  const coversToPrefetch = useMemo(() => data.map(artist => artist.cover), [data])
+
+  const coversToPrefetch = useMemo(() => artists.map(a => a.cover), [artists])
   usePrefetchCovers(coversToPrefetch, 'grid')
+
   const renderArtist = useCallback(({ item }: { item: ExternalArtistBase }) => (
     <MediaTile
       cover={item.cover}
@@ -47,14 +46,14 @@ export default function ArtistsForYouSection({ data, ready }: Props) {
     />
   ), [navigation, gridItemWidth])
 
-  if (ready && data.length === 0) return null
+  if (artistsReady && artists.length === 0) return null
 
   return (
     <View style={styles.container}>
       <Text style={[styles.title, isDarkMode && styles.titleDark]}>
         {t('explore.sections.artistsForYou')}
       </Text>
-      {!ready ? (
+      {!artistsReady ? (
         <ExploreLoadingTiles
           itemSize={gridItemWidth}
           gap={gridGap}
@@ -64,7 +63,7 @@ export default function ArtistsForYouSection({ data, ready }: Props) {
       ) : (
         <FlashList
           horizontal
-          data={data}
+          data={artists}
           keyExtractor={item => item.id}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ paddingHorizontal: H_PADDING }}
