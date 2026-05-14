@@ -10,6 +10,7 @@ import { prefetchCovers } from '@/utils/images/imageCache'
 import { getDeezerChartAlbums } from '@/api/deezer'
 import { QueryKeys } from '@/enums/queryKeys'
 import { getExploreDayKey } from '@/features/explore/hooks/useDailyLayout'
+import { useDeezerEnabled } from '@/features/explore/hooks/useDeezerEnabled'
 import MediaTile from './MediaTile'
 import ExploreLoadingTiles from './ExploreLoadingTiles'
 import type { ExternalAlbumBase } from '@/types'
@@ -23,6 +24,7 @@ export default function DeezerChartsSection() {
   const { t } = useTranslation()
   const { isDarkMode } = useTheme()
   const dayKey = getExploreDayKey()
+  const isEnabled = useDeezerEnabled()
 
   const screenWidth = Dimensions.get('window').width
   const gridGap = 12
@@ -31,6 +33,7 @@ export default function DeezerChartsSection() {
   const query = useQuery<ExternalAlbumBase[]>({
     queryKey: [QueryKeys.ExploreDeezerCharts, dayKey],
     queryFn: () => getDeezerChartAlbums(10),
+    enabled: isEnabled,
     staleTime: 1000 * 60 * 60 * 6,
     networkMode: 'online',
   })
