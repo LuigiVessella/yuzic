@@ -1022,6 +1022,23 @@
       "subtitle_other": "{{count}} tracce in coda {{from}}"
     }
   },
+  "externalStreaming": {
+    "title": "Bridge SoulSync",
+    "summary": "Riproduci brani assenti dalla libreria",
+    "setup": "Inserisci l’indirizzo HTTPS privato del bridge e il token del dispositivo.",
+    "token": "Token del dispositivo",
+    "verifyAndSave": "Verifica e salva la connessione",
+    "invalidUrl": "Inserisci l’indirizzo HTTPS del bridge senza un percorso.",
+    "invalidToken": "Inserisci il token del dispositivo senza spazi.",
+    "tokenRejected": "Il bridge ha rifiutato il token. Controlla quello configurato per questo dispositivo.",
+    "unexpectedResponse": "L’indirizzo ha risposto, ma il controllo del bridge non è valido.",
+    "saveFailed": "Impossibile salvare la connessione in modo sicuro sul dispositivo.",
+    "connectionFailed": "Impossibile collegarsi al bridge SoulSync.",
+    "play": "Riproduci {{title}} via SoulSync",
+    "preparing": "Preparazione di {{title}} via SoulSync",
+    "previewUnavailable": "SoulSync ha trovato solo un’anteprima.",
+    "playFailed": "Impossibile riprodurre il brano via SoulSync."
+  },
   "search": {
     "title": "Cerca",
     "placeholder": "Cerca musica, artisti o playlist...",

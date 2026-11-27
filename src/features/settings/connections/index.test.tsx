@@ -61,12 +61,15 @@ describe('ConnectionsView', () => {
     expect(view.getByText('settings.downloaders.slskd.title')).toBeTruthy();
     expect(view.getByText('settings.downloaders.soulsync.title')).toBeTruthy();
     expect(view.getAllByText('settings.connections.status.ready')).toHaveLength(2);
-    expect(view.getAllByText('settings.connections.status.notSetUp')).toHaveLength(2);
+    expect(view.getAllByText('settings.connections.status.notSetUp')).toHaveLength(3);
 
-    fireEvent.press(view.getByText('AudioMuse-AI'));
+    await fireEvent.press(view.getByText('externalStreaming.title'));
+    expect(mockPush).toHaveBeenCalledWith('/settings/externalStreamingView');
+
+    await fireEvent.press(view.getByText('AudioMuse-AI'));
     expect(mockPush).toHaveBeenCalledWith('/settings/audiomuseView');
 
-    fireEvent.press(view.getByText('settings.downloaders.lidarr.title'));
+    await fireEvent.press(view.getByText('settings.downloaders.lidarr.title'));
     expect(mockPush).toHaveBeenCalledWith('/settings/lidarrView');
   });
 });

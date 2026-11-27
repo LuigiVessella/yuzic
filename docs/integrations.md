@@ -705,6 +705,25 @@ paths, track lists and album-artist tags in the affected library. Separate
 physical copies can have matching titles and artwork. After correcting verified
 file tags, scan the affected server library and refresh the collection in Yuzic.
 
+### SoulSync Bridge — your instance, `/v1`
+
+Set up **Connections → SoulSync Bridge** with the private HTTPS address of
+the separate bridge and a device token. Tap the **Check and save connection**
+row to verify the connection and save both values in the platform keystore.
+The card shows validation, authentication and network errors. External track results
+in Search gain a Play button when the bridge is configured and the phone is
+the playback output. A library match plays normally.
+
+The app calls `GET /v1/health`, creates a session with
+`POST /v1/sessions`, reads its progress with `GET /v1/sessions/{id}` and
+opens `GET /v1/sessions/{id}/audio` when ready. `DELETE /v1/sessions/{id}`
+cancels unused preparations. Every call, including native audio and Range
+requests, sends the device token as a Bearer header. The bridge handles its
+own SoulSync sessions and was verified server-side with SoulSync 3.6.9.
+Preparation may take tens of seconds because SoulSync can stage a full
+temporary file before playback. Tailscale must be active on the phone for a
+private Tailscale Serve address.
+
 ### Downtify — your instance, `/api`
 
 No authentication. `src/providers/integration/downtify/`. This is the only

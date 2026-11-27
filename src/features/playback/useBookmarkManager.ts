@@ -12,6 +12,7 @@ import {
   setPlaybackBookmark,
 } from '@/state/redux/slices/playbackSlice';
 import { needsSnapshot, toBookmarkSnapshot } from '@/features/playback/bookmarkSnapshot';
+import { isScrobbleable } from '@/domain/playback/ContentKind';
 
 /**
  * Bookmarks in yuzic:
@@ -32,7 +33,7 @@ const BOOKMARK_MIN_PROGRESS = 0.02;
 const BOOKMARK_MAX_PROGRESS = 0.97;
 
 function isBookmarkable(song: Song | null | undefined): boolean {
-  if (!song) return false;
+  if (!song || !isScrobbleable(song.contentKind)) return false;
   if (song.contentKind === 'podcastEpisode') return true;
   return (song.durationSeconds || 0) >= BOOKMARK_MIN_DURATION_SECONDS;
 }

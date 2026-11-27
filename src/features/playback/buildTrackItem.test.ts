@@ -46,6 +46,11 @@ const song: Song = {
 const baseSong: PlayableResource = { song, streamUrl: 'https://example.com/song.mp3' };
 
 describe('buildTrackItem', () => {
+  it('passes ephemeral Bearer authentication for external audio only', () => {
+    const item = buildTrackItem({ ...baseSong, headers: { Authorization: 'Bearer device-token' } });
+    expect(item.headers).toEqual({ Authorization: 'Bearer device-token' });
+    expect(item.artworkHeaders).toBeUndefined();
+  });
   it('keys the item by the song localId, not nativeId', () => {
     // `resourceFromPlayerItem` parses provenance back out of this id, so it
     // has to be the branded localId the player is handed rather than the

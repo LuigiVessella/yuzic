@@ -1,6 +1,7 @@
 import { makeLocalId } from '@/domain/identity/LocalId'
 import { serverProvenance } from '@/domain/identity/Provenance'
 import type { Song } from '@/domain/entities/Song'
+import { mmkv } from '@/state/mmkvStorage'
 import {
   clearListenCheckpoint,
   clearListenCheckpointFor,
@@ -53,6 +54,21 @@ describe('listenCheckpoint', () => {
 
   it('reads as nothing when no listen was left in flight', () => {
     expect(readListenCheckpoint()).toBeNull()
+  })
+
+  it('preserves the preceding library checkpoint while a temporary stream is playing', () => {
+    saveListenCheckpoint(checkpoint)
+    saveListenCheckpoint({ ...checkpoint, song: { ...song, contentKind: 'externalStream', nativeId: 'temporary' } })
+    expect(readListenCheckpoint()?.song.nativeId).toBe('s1')
+  })
+
+  it('discards a legacy checkpoint for a temporary stream before replay can adopt it', () => {
+    const key = 'playback.listenInFlight'
+    mmkv.set(key, JSON.stringify({
+      ...checkpoint, song: { ...song, contentKind: 'externalStream', nativeId: 'temporary' },
+    }))
+    expect(readListenCheckpoint()).toBeNull()
+    expect(mmkv.getString(key)).toBeUndefined()
   })
 
   it('keeps only the most recent listen', () => {

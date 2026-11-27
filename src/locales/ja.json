@@ -1018,6 +1018,23 @@
       "subtitle_other": "{{from}}{{count}}曲がキューにあります"
     }
   },
+  "externalStreaming": {
+    "title": "SoulSync ブリッジ",
+    "summary": "ライブラリにない曲を再生",
+    "setup": "ブリッジのプライベート HTTPS アドレスとデバイストークンを入力します。",
+    "token": "デバイストークン",
+    "verifyAndSave": "接続を確認して保存",
+    "invalidUrl": "パスを含まないブリッジの HTTPS アドレスを入力してください。",
+    "invalidToken": "空白を含まないデバイストークンを入力してください。",
+    "tokenRejected": "トークンが拒否されました。このデバイス用のトークンを確認してください。",
+    "unexpectedResponse": "アドレスは応答しましたが、ブリッジの接続確認に失敗しました。",
+    "saveFailed": "このデバイスに接続情報を安全に保存できませんでした。",
+    "connectionFailed": "SoulSync ブリッジに接続できません。",
+    "play": "SoulSync で {{title}} を再生",
+    "preparing": "SoulSync で {{title}} を準備中",
+    "previewUnavailable": "SoulSync で試聴版しか見つかりませんでした。",
+    "playFailed": "SoulSync でこの曲を再生できません。"
+  },
   "search": {
     "title": "検索",
     "placeholder": "音楽、アーティスト、プレイリストを検索...",

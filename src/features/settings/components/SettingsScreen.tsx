@@ -14,6 +14,7 @@ type Props = {
   scrollContentStyle?: ViewStyle;
   /** For a screen that scrolls itself, e.g. to a section it was opened for. */
   scrollRef?: React.Ref<ScrollView>;
+  keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
   /**
    * Replaces the page's ScrollView. A screen holding reorderable lists passes
    * `SourceListScrollContainer`: a plain ScrollView loses every vertical swipe
@@ -31,6 +32,7 @@ const SettingsScreen: React.FC<Props> = ({
   rightAction,
   scrollContentStyle,
   scrollRef,
+  keyboardShouldPersistTaps,
   scrollContainer: ScrollContainer,
 }) => {
   const { colors } = useTheme();
@@ -58,6 +60,7 @@ const SettingsScreen: React.FC<Props> = ({
       ) : (
         <ScrollView
           ref={scrollRef}
+          keyboardShouldPersistTaps={keyboardShouldPersistTaps}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: scrollClearance },

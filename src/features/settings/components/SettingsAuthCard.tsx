@@ -1,6 +1,4 @@
 import React from 'react';
-import { useIconSize } from '@/features/theme/useIconSize';
-import { useTranslation } from 'react-i18next';
 
 import SettingsCard from './SettingsCard';
 import SettingsDivider from './SettingsDivider';
@@ -8,7 +6,7 @@ import SettingsInputField from './SettingsInputField';
 import SettingsInfoRow from './SettingsInfoRow';
 import ConnectivityIndicator from './ConnectivityIndicator';
 import Touchable from '@/components/Touchable';
-import { hitSlopFor, spacing } from '@/constants/design';
+import { controlSize, spacing } from '@/constants/design';
 
 type AuthField = {
   label: string;
@@ -33,10 +31,11 @@ const SettingsAuthCard: React.FC<Props> = ({
   connectivityLabel,
   onConnectivityPress,
 }) => {
-  const { t } = useTranslation();
-  const icons = useIconSize();
-  const indicator = (
-    <ConnectivityIndicator isLoading={isLoading} isConnected={isAuthenticated} />
+  const connectivity = (
+    <SettingsInfoRow
+      label={connectivityLabel}
+      right={<ConnectivityIndicator isLoading={isLoading} isConnected={isAuthenticated} />}
+    />
   );
 
   return (
@@ -45,21 +44,18 @@ const SettingsAuthCard: React.FC<Props> = ({
         <SettingsInputField key={index} {...field} />
       ))}
       <SettingsDivider style={{ marginTop: spacing.sm }} />
-      <SettingsInfoRow
-        label={connectivityLabel}
-        right={
-          onConnectivityPress ? (
-            <Touchable
-              accessibilityRole="button"
-              accessibilityLabel={t('a11y.common.checkConnection')}
-              onPress={onConnectivityPress}
-              hitSlop={hitSlopFor(icons.badge)}
-            >
-              {indicator}
-            </Touchable>
-          ) : indicator
-        }
-      />
+      {onConnectivityPress ? (
+        <Touchable
+          accessibilityRole="button"
+          accessibilityLabel={connectivityLabel}
+          accessibilityState={{ busy: isLoading, disabled: isLoading, selected: isAuthenticated }}
+          disabled={isLoading}
+          onPress={onConnectivityPress}
+          style={{ minHeight: controlSize.minimumTarget, justifyContent: 'center' }}
+        >
+          {connectivity}
+        </Touchable>
+      ) : connectivity}
     </SettingsCard>
   );
 };

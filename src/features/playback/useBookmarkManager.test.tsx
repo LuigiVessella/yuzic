@@ -155,6 +155,19 @@ describe('useBookmarkManager', () => {
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
+  it('neither creates nor clears a bookmark for a temporary stream above the duration cutoff', async () => {
+    const track = { ...longAudiobook('temporary'), contentKind: 'externalStream' } as const
+    const store = makeStore({ serverId: 'server-A' })
+    const { result } = await renderHook(() => useBookmarkManager(), { wrapper: wrapperFor(store) })
+    await act(async () => {
+      await result.current.saveOrClear(track, 900)
+      await result.current.saveOrClear(track, 3590)
+    })
+    expect(store.getState().playback.bookmarks[track.localId]).toBeUndefined()
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockRemove).not.toHaveBeenCalled()
+  })
+
   it('clears the bookmark past the near-end cutoff', async () => {
     const store = makeStore({
       serverId: 'server-A',

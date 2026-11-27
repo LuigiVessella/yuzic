@@ -3,7 +3,7 @@ import React from 'react';
 import type { SearchResult } from '@/features/search/SearchContext';
 import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
-import SongResult from './SongResult';
+import SongResult, { type BridgePlay } from './SongResult';
 import AlbumResult from './AlbumResult';
 import ArtistResult from './ArtistResult';
 import PlaylistResult from './PlaylistResult';
@@ -17,16 +17,17 @@ type Props = {
   onSelect: (result: SearchResult) => void;
   onSongPress: (result: SearchResult) => void;
   onSongOptions: (result: SearchResult) => void;
+  bridgePlay?: BridgePlay;
 };
 
 /** Dispatches a result to its type-specific row. One result type, one
  *  component, chosen by `result.type` — never by `result.source`. */
 export default function ResultRow({
-  result, activeServerId, navigation, navigateToAlbum, navigateToArtist, onSelect, onSongPress, onSongOptions,
+  result, activeServerId, navigation, navigateToAlbum, navigateToArtist, onSelect, onSongPress, onSongOptions, bridgePlay,
 }: Props) {
   switch (result.type) {
     case 'song':
-      return <SongResult result={result} onPress={onSongPress} onOptions={onSongOptions} />;
+      return <SongResult result={result} onPress={onSongPress} onOptions={onSongOptions} bridgePlay={bridgePlay} />;
     case 'album':
       return (
         <AlbumResult

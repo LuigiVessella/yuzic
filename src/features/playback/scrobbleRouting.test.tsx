@@ -5,7 +5,7 @@ import { Provider } from 'react-redux'
 
 import type { Server } from '@/providers/contracts/Server'
 import { makeLocalId } from '@/domain/identity/LocalId'
-import { serverProvenance } from '@/domain/identity/Provenance'
+import { integrationProvenance, serverProvenance } from '@/domain/identity/Provenance'
 import type { Song } from '@/domain/entities/Song'
 import settingsScrobblingReducer, { setScrobbleRoute } from '@/features/settings/scrobbling/state'
 import serversReducer, { addServer, setActiveServer } from '@/state/redux/slices/serversSlice'
@@ -111,6 +111,33 @@ const song: Song = {
  */
 describe('scrobble routing', () => {
   beforeEach(() => { jest.clearAllMocks() })
+
+  it('keeps an external session ID out of progress, now playing, stop and scrobbling', async () => {
+    const store = makeStore(serverOf('jellyfin'))
+    const { result } = await renderHook(() => useScrobbling(), { wrapper: wrapperFor(store) })
+    const origin = integrationProvenance('externalStreaming')
+    const external: Song = {
+      ...song, contentKind: 'externalStream', provenance: origin,
+      nativeId: 'temporary', localId: makeLocalId('song', origin, 'temporary'),
+    }
+
+    await act(async () => {
+      result.current.submitNowPlaying(song)
+      result.current.reportPlaybackProgress(song, 10_000, false)
+      result.current.submitNowPlaying(external)
+      result.current.reportPlaybackProgress(external, 20_000, false)
+      await result.current.scrobbleIfNeeded(external, { listenedSeconds: 185, startTime: 1_700_000_001 })
+    })
+    expect(mockSongsApi.reportPlaybackProgress.mock.calls).toEqual([['s1', 10_000, false]])
+    expect(mockSongsApi.reportNowPlaying.mock.calls).toEqual([['s1']])
+    expect(mockSongsApi.reportPlaybackStop).not.toHaveBeenCalled()
+    expect(mockSongsApi.scrobble).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await result.current.scrobbleIfNeeded(song, { listenedSeconds: 20, startTime: 1_700_000_000 })
+    })
+    expect(mockSongsApi.reportPlaybackStop.mock.calls).toEqual([['s1', 20_000]])
+  })
 
   it.each(['navidrome', 'jellyfin', 'emby'] as const)(
     'records a finished listen through the adapter on %s',

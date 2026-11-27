@@ -30,6 +30,7 @@ import { } from '@/features/search/searchPolicy';
 import { useSearchHistory } from '@/features/search/searchHistory';
 import { entityToAlbum, entityToArtist } from '@/features/search/searchResultAdapters';
 import { usePlayingActions } from '@/features/playback/PlayingContext';
+import { useBridgePlayback } from '@/features/external-streaming/useBridgePlayback';
 import { useSongActionSheets } from '@/features/entity-actions/SongActionSheetContext';
 import { notify } from '@/components/toast';
 import { usePrefetchCovers } from '@/features/library/usePrefetchCovers';
@@ -58,6 +59,7 @@ export function useSearchScreenModel() {
   const showSourceHeaders = useSelector(selectShowSourceHeaders);
   const username = useSelector(selectActiveServer)?.username;
   const activeServerId = useSelector(selectActiveServerId);
+  const { cancel: cancelBridgePlayback, enabled: bridgeEnabled, pending: bridgePending, play: playBridge } = useBridgePlayback(activeServerId);
 
   const history = useSearchHistory(activeServerId ?? undefined);
   const { searchResults, handleSearchWithFilters, clearSearch, isLoading, hasError, degraded, sourceStatuses, retrySource } = useSearch();
@@ -131,6 +133,7 @@ export function useSearchScreenModel() {
    * forget it.
    */
   const exitSearch = useCallback(() => {
+    cancelBridgePlayback();
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     searchInputRef.current?.blur();
     Keyboard.dismiss();
@@ -138,7 +141,7 @@ export function useSearchScreenModel() {
     clearSearch();
     setHasSearched(false);
     setIsSearchingState(false);
-  }, [clearSearch]);
+  }, [cancelBridgePlayback, clearSearch]);
 
   // Android's back gesture leaves the search state before it leaves the tab,
   // the same way it closes a sheet first. Registered only while searching, so
@@ -196,6 +199,7 @@ export function useSearchScreenModel() {
   };
 
   const clearQuery = () => {
+    cancelBridgePlayback();
     setQuery('');
     clearSearch();
     setHasSearched(false);
@@ -227,6 +231,7 @@ export function useSearchScreenModel() {
         else notify.error(t('common.songDetailsError'));
         return;
       }
+      cancelBridgePlayback();
       const resolved = await resolvePlayableSong(entity.id);
       if (resolved) await playSong(resolved.song);
       else notify.error(t('common.playbackError'));
@@ -277,6 +282,7 @@ export function useSearchScreenModel() {
       // (it would need a credentialled stream URL nobody has asked for yet),
       // so this always resolves by id, same as any result that arrives
       // without one.
+      cancelBridgePlayback();
       const resolved = await resolvePlayableSong(result.id);
       if (resolved) await playSong(resolved.song);
       else notify.error(t('common.playbackError'));
@@ -299,6 +305,20 @@ export function useSearchScreenModel() {
     } catch {
       notify.error(t('common.songDetailsError'));
     }
+  };
+
+  const bridgePlayFor = (result: SearchResult) => {
+    if (!bridgeEnabled || result.source !== 'external' || result.type !== 'song') return undefined;
+    const key = `${result.externalSource}:${result.id}`;
+    const pending = bridgePending?.key === key ? bridgePending : null;
+    return {
+      pending,
+      cancel: cancelBridgePlayback,
+      play: () => {
+        selectResult(result);
+        void playBridge(key, async () => result.song ?? await resolveExternalSong(result.externalSource, result.id));
+      },
+    };
   };
 
   // Keep provenance-labelled sections independent in the combined view.
@@ -373,6 +393,6 @@ export function useSearchScreenModel() {
     onRemoveRecent: history.removeEntry,
     onClearRecent: history.clear,
     // result actions
-    selectResult, onSongPress, onSongOptions,
+    selectResult, onSongPress, onSongOptions, bridgePlayFor,
   };
 }

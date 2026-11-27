@@ -1,6 +1,7 @@
 import type { AlbumDetail, PlaylistDetail } from '@/domain/entities/Detail';
 import type { Song } from '@/domain/entities/Song';
 import type { RepeatModeState, ShuffleMode } from '@/domain/playback/PlaybackModes';
+import type { PlayableResource } from './playableResource';
 
 export interface PlaybackProgress {
   position: number;
@@ -38,6 +39,7 @@ export interface PlayingActionsType {
    */
   jumpBy(deltaSeconds: number): void;
   playSong(song: Song): Promise<void>;
+  playExternalResource(resource: PlayableResource): Promise<void>;
   playSongInCollection(
     selectedSong: Song,
     collection: PlayableCollection,

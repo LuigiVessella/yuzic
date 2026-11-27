@@ -4,6 +4,7 @@ import { shallowEqual, useSelector } from 'react-redux';
 import { useDownloaderStates, type DownloaderState } from '@/features/downloaders/registry';
 import { MANAGED_INTEGRATIONS, type ManagedIntegration } from '@/providers/registry/connections';
 import type { RootState } from '@/state/redux/store';
+import { useBridgeConnection } from '@/features/external-streaming/useBridgeConnection';
 
 /** Where a connection is listed: a personal account, or a service you run. */
 type ConnectionGroup = ManagedIntegration['group'] | 'downloaders';
@@ -81,5 +82,13 @@ export function useConnectionEntries(): ConnectionEntry[] {
     shallowEqual,
   );
   const downloaders = useDownloaderStates();
-  return buildConnectionEntries({ integrations: MANAGED_INTEGRATIONS, connected, downloaders });
+  const bridge = useBridgeConnection();
+  return [
+    ...buildConnectionEntries({ integrations: MANAGED_INTEGRATIONS, connected, downloaders }),
+    {
+      id: 'externalStreaming', group: 'services', label: { key: 'externalStreaming.title' },
+      summaryKey: 'externalStreaming.summary', route: '/settings/externalStreamingView', connected: !!bridge,
+      statusKey: bridge ? 'settings.connections.status.ready' : 'settings.connections.status.notSetUp',
+    },
+  ];
 }

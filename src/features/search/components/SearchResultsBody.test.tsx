@@ -62,6 +62,7 @@ const baseModel = {
   selectResult: jest.fn(),
   onSongPress: jest.fn(),
   onSongOptions: jest.fn(),
+  bridgePlayFor: jest.fn(),
   onRecentQueryPress: jest.fn(),
   onRecentEntityPress: jest.fn(),
   onRemoveRecent: jest.fn(),

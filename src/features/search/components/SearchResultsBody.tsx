@@ -99,6 +99,7 @@ export default function SearchResultsBody({ m }: { m: Model }) {
       onSelect={m.selectResult}
       onSongPress={m.onSongPress}
       onSongOptions={m.onSongOptions}
+      bridgePlay={m.bridgePlayFor(result)}
     />
   );
 

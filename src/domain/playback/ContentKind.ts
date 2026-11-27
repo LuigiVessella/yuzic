@@ -11,7 +11,7 @@
  * a 30-second preview clip silently inherited song behaviour — scrobbled,
  * seeked, and used to seed autoplay — until someone noticed.
  */
-export type ContentKind = 'song' | 'liveStream' | 'podcastEpisode' | 'preview';
+export type ContentKind = 'song' | 'liveStream' | 'podcastEpisode' | 'preview' | 'externalStream';
 
 /** What each kind supports. One table, so the rules cannot disagree per call site. */
 interface ContentKindBehaviour {
@@ -85,6 +85,14 @@ const BEHAVIOUR: Record<ContentKind, ContentKindBehaviour> = {
   // branch anywhere and no provider named here. Finite, but not a listen and
   // not a seed, and its URL is issued once and cannot be asked for again.
   preview: {
+    hasDuration: true,
+    isScrobbleable: false,
+    isSeekable: true,
+    isAutoplaySeed: false,
+    hasReissuableUrl: false,
+    isContinuous: false,
+  },
+  externalStream: {
     hasDuration: true,
     isScrobbleable: false,
     isSeekable: true,

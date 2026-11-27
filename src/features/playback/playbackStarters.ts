@@ -66,6 +66,7 @@ export function startableCollection(collection: PlayableCollection): StartableCo
 
 interface PlaybackStarters {
   playSong: (song: Song) => Promise<void>;
+  playResource: (resource: PlayableResource) => Promise<void>;
   playSongs: (
     songs: Song[],
     options?: { startIndex?: number; shuffle?: boolean; contextId?: string }
@@ -107,21 +108,23 @@ export function createPlaybackStarters(deps: PlaybackStarterDeps): PlaybackStart
     await deps.loadQueue(resources, index);
   };
 
+  const playResource = async (resource: PlayableResource) => {
+    assertPlayable([resource]);
+    deps.setOriginalQueue(null);
+    deps.setShuffleMode('off');
+    await replaceQueueWith([resource], 0, {
+      kind: 'user',
+      contextId: resource.song.localId,
+      contextType: 'adhoc',
+    });
+  };
+
   return {
+    playResource,
     async playSong(song: Song) {
       const resource = deps.resolvePlayableSong(song);
       if (!resource) throw new Error(`Track has no playable media URL: ${song.localId}`);
-      assertPlayable([resource]);
-
-      // A single track is its own context, and it is never shuffled — so the
-      // snapshot is cleared rather than taken.
-      deps.setOriginalQueue(null);
-      deps.setShuffleMode('off');
-      await replaceQueueWith([resource], 0, {
-        kind: 'user',
-        contextId: resource.song.localId,
-        contextType: 'adhoc',
-      });
+      await playResource(resource);
     },
 
     async playSongs(songs, options = {}) {

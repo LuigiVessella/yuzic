@@ -1018,6 +1018,23 @@
       "subtitle_other": "{{from}}已排队 {{count}} 首"
     }
   },
+  "externalStreaming": {
+    "title": "SoulSync 桥接",
+    "summary": "播放曲库中没有的歌曲",
+    "setup": "请输入桥接服务的私有 HTTPS 地址和设备令牌。",
+    "token": "设备令牌",
+    "verifyAndSave": "检查并保存连接",
+    "invalidUrl": "请输入不含路径的桥接服务 HTTPS 地址。",
+    "invalidToken": "请输入不含空格的设备令牌。",
+    "tokenRejected": "桥接服务拒绝了此令牌。请检查为此设备配置的令牌。",
+    "unexpectedResponse": "地址已响应，但未返回有效的桥接健康检查结果。",
+    "saveFailed": "无法在此设备上安全保存连接信息。",
+    "connectionFailed": "无法连接 SoulSync 桥接。",
+    "play": "通过 SoulSync 播放 {{title}}",
+    "preparing": "正在通过 SoulSync 准备 {{title}}",
+    "previewUnavailable": "SoulSync 仅找到试听片段。",
+    "playFailed": "无法通过 SoulSync 播放此曲目。"
+  },
   "search": {
     "title": "搜索",
     "placeholder": "搜索音乐、歌手或播放列表...",

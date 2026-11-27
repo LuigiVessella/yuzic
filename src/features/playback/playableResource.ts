@@ -99,6 +99,7 @@ export function resourceFromPlayerItem(item: {
   const parsed = parseLocalId(mediaId);
   if (!parsed || parsed.kind !== 'song') return null;
   const { provenance, nativeId } = parsed;
+  if (provenance.origin === 'integration' && provenance.providerId === 'externalStreaming') return null;
 
   const emptyRef = (kind: 'artist' | 'album', name: string) => ({
     localId: makeLocalId(kind, provenance, ''),

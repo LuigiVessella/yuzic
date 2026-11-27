@@ -95,7 +95,7 @@ export function toEngineBoundaryTrack(
   extra?: RequestHeaders
 ): EngineBoundaryTrack {
   const { song } = resource;
-  const headers = extra?.headers;
+  const headers = resource.headers ?? extra?.headers;
   const artworkHeaders = extra?.artworkHeaders;
   return {
     id: song.localId,

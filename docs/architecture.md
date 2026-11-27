@@ -559,6 +559,16 @@ kind declared there needs no branch anywhere else: callsites read
 that belongs to one control rather than to the kind (the 15-second jump buttons
 hide on a preview, which is still seekable) lives beside that control.
 
+The SoulSync Bridge uses `externalStream` for a finite, seekable session.
+Search prepares it asynchronously before replacing playback. The ready audio
+URL and Bearer header live on the playable resource in memory. These sessions
+are excluded from queue persistence, server queue sync, scrobbling and
+autoplay. Their credentials apply only to audio.
+The playback heartbeat, stop reporting, bookmarks and listen checkpoints
+also exclude content without scrobble capability. This keeps a bridge
+session ID out of music server APIs and preserves the preceding listen's
+checkpoint until that listen is finalized.
+
 ## 4. `useSync` — the catalog pipeline
 
 `src/features/library/useSync.ts` is the single library-sync path. It fetches lists

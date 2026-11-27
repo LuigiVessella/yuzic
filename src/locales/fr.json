@@ -1022,6 +1022,23 @@
       "subtitle_other": "{{count}} morceaux en file {{from}}"
     }
   },
+  "externalStreaming": {
+    "title": "Pont SoulSync",
+    "summary": "Écouter les titres absents de la bibliothèque",
+    "setup": "Saisissez l’adresse HTTPS privée du pont et le jeton de l’appareil.",
+    "token": "Jeton de l’appareil",
+    "verifyAndSave": "Vérifier et enregistrer la connexion",
+    "invalidUrl": "Saisissez l’adresse HTTPS du pont sans chemin.",
+    "invalidToken": "Saisissez le jeton de l’appareil sans espaces.",
+    "tokenRejected": "Le pont a refusé ce jeton. Vérifiez celui configuré pour cet appareil.",
+    "unexpectedResponse": "L’adresse a répondu, mais la vérification du pont est invalide.",
+    "saveFailed": "Impossible d’enregistrer la connexion de façon sécurisée sur cet appareil.",
+    "connectionFailed": "Impossible de joindre le pont SoulSync.",
+    "play": "Lire {{title}} via SoulSync",
+    "preparing": "Préparation de {{title}} via SoulSync",
+    "previewUnavailable": "SoulSync a trouvé uniquement un extrait.",
+    "playFailed": "Impossible de lire ce titre via SoulSync."
+  },
   "search": {
     "title": "Recherche",
     "placeholder": "Rechercher de la musique, des artistes ou des listes de lecture...",

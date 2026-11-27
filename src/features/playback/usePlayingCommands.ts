@@ -124,6 +124,10 @@ export function usePlayingCommands(
   }), [autoplay, loadQueueRef, session]);
 
   const { playSong, playSongs } = starters;
+  const playExternalResource = useCallback(async (resource: PlayableResource) => {
+    if (sinkRef.current.kind !== 'local') throw new Error('External playback requires this device');
+    await starters.playResource(resource);
+  }, [sinkRef, starters]);
 
   // The same tiered fill sources as Autoplay, so "Play Similar" gets acoustic
   // similarity where it is set up. The seed always plays first.
@@ -202,6 +206,7 @@ export function usePlayingCommands(
     skipToNext: transport.skipToNext,
     skipToPrevious: transport.skipToPrevious,
     playSong,
+    playExternalResource,
     playSongs,
     playSongInCollection: (selectedSong, collection, shuffleOn = false) =>
       starters.playCollection(selectedSong, startableCollection(collection), shuffleOn),
@@ -217,5 +222,5 @@ export function usePlayingCommands(
     toggleRepeat,
     setPlaybackSpeed,
     setVolume,
-  }), [getQueue, playSimilar, playSong, playSongs, queue, resetQueue, setPlaybackSpeed, setVolume, shuffle, starters, toggleRepeat, transport]);
+  }), [getQueue, playExternalResource, playSimilar, playSong, playSongs, queue, resetQueue, setPlaybackSpeed, setVolume, shuffle, starters, toggleRepeat, transport]);
 }

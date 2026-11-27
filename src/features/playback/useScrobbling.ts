@@ -202,7 +202,7 @@ export function useScrobbling() {
    * resume point and, past ninety percent, the played flag.
    */
   const closeServerSession = useCallback(async (song: Song, positionSeconds: number) => {
-    if (openSessionIdRef.current !== song.nativeId) return;
+    if (!isScrobbleable(song.contentKind) || openSessionIdRef.current !== song.nativeId) return;
     openSessionIdRef.current = null;
     // Fire-and-forget by design: nothing the listener can see depends on it,
     // and a failure here must not stop the next track from starting.
@@ -367,7 +367,7 @@ export function useScrobbling() {
    * implemented. Fire-and-forget; a failed ping is not user-visible.
    */
   const reportPlaybackProgress = useCallback((song: Song, positionMs: number, isPaused: boolean) => {
-    if (!plan.server) return;
+    if (!plan.server || !isScrobbleable(song.contentKind)) return;
     api.songs.reportPlaybackProgress?.(song.nativeId, positionMs, isPaused).catch(() => {});
   }, [plan, api]);
 

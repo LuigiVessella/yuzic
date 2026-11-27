@@ -1,5 +1,6 @@
 import { mmkv } from '@/state/mmkvStorage';
 import type { Song } from '@/domain/entities/Song';
+import { isScrobbleable } from '@/domain/playback/ContentKind';
 
 /**
  * The listen that was in progress, written down in case there is no chance to
@@ -61,6 +62,7 @@ type ListenCheckpoint = {
 
 /** Writes the listen in flight, replacing any previous one. Never throws. */
 export function saveListenCheckpoint(checkpoint: ListenCheckpoint): void {
+  if (!isScrobbleable(checkpoint.song.contentKind)) return;
   try {
     mmkv.set(KEY, JSON.stringify(checkpoint));
   } catch {
@@ -78,6 +80,10 @@ export function readListenCheckpoint(): ListenCheckpoint | null {
     // A record from an older shape is not worth guessing at. The fields below
     // are the ones every reader dereferences.
     if (!parsed?.song?.nativeId || typeof parsed.startedAt !== 'number') return null;
+    if (parsed.song.contentKind && !isScrobbleable(parsed.song.contentKind)) {
+      clearListenCheckpoint();
+      return null;
+    }
     return parsed;
   } catch {
     return null;

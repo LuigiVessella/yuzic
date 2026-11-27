@@ -201,10 +201,9 @@ export function createPlaybackEventHandlers(deps: PlaybackEventDeps): PlaybackEv
       if (interrupted?.resource === resource && interrupted.index === deps.currentIndex()) return;
       clearConnectionRetry();
 
-      // A preview URL is issued once and cannot be rebuilt from an id, so
-      // there is nothing to refresh and nothing to retry — see
-      // `hasReissuableUrl`. Anything else here would be a retry loop.
-      if (song?.contentKind === 'preview') {
+      // A temporary integration URL cannot be rebuilt by the active server.
+      if (song?.contentKind === 'preview' || song?.contentKind === 'externalStream') {
+        if (song.contentKind === 'externalStream') deps.notifyError();
         deps.removeFailedCurrentTrack();
         return;
       }

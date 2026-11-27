@@ -1022,6 +1022,23 @@
       "subtitle_other": "{{count}} tracks queued {{from}}"
     }
   },
+  "externalStreaming": {
+    "title": "SoulSync Bridge",
+    "summary": "Stream tracks missing from your library",
+    "setup": "Enter your private bridge HTTPS address and device token.",
+    "token": "Device token",
+    "verifyAndSave": "Check and save connection",
+    "invalidUrl": "Enter the bridge’s HTTPS address without a path.",
+    "invalidToken": "Enter the device token without spaces.",
+    "tokenRejected": "The bridge rejected this token. Check the token configured for this device.",
+    "unexpectedResponse": "The address responded, but it did not return a valid bridge health check.",
+    "saveFailed": "Unable to save the connection securely on this device.",
+    "connectionFailed": "Could not connect to SoulSync Bridge.",
+    "play": "Play {{title}} via SoulSync",
+    "preparing": "Preparing {{title}} via SoulSync",
+    "previewUnavailable": "SoulSync could only find a preview.",
+    "playFailed": "Could not play this track via SoulSync."
+  },
   "search": {
     "title": "Search",
     "placeholder": "Search for music, artists, or playlists...",
