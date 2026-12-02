@@ -1,0 +1,49 @@
+YUZIC TEST 2.19.1-lv.1 | FASE 4A — UNIFIED MUSIC DISCOVERY
+
+> Stato documentale: report storico; risultati riferiti alla revisione descritta. Per lo stato corrente: [indice](../README.md) e [roadmap](../roadmap/current.md). Originale locale conservato: [Yuzic-Fase-4A-report-coordinatore.txt](../../build/Yuzic-Fase-4A-report-coordinatore.txt).
+
+28 novembre 2026 · branch feature/soulsync-streaming · base c272454b4398
+
+SINTESI
+La fase introduce un feed unico per la ricerca e una shelf di consigli che fonde i candidati dei provider configurati. Il prototipo guida la gerarchia delle schermate, mentre il tema, i componenti, il mini player e le navigazioni sono quelli di Yuzic. Le release esterne restano navigabili individualmente. Il Play dell'album esterno indica il sottoinsieme di libreria quando disponibile.
+
+MAPPA PRIMA / DOPO
+- SearchContext e searchPolicy eseguivano già rami locale/server/cataloghi indipendenti. Prima la UI li mostrava per sorgente e dava precedenza generale alla libreria. Ora searchRanking riconcilia un solo pool, preserva riferimenti e chiavi, ordina per rilevanza e SearchResultsBody rende gruppi per tipo, filtri, espansione locale e retry sintetico.
+- L'indice di libreria cerca titolo e crediti senza accenti e usa gli ID di download del dispositivo. Il default Tutti può pubblicare subito l'indice locale. Il vecchio pannello avanzato conserva i permessi dei cataloghi e le preferenze preesistenti.
+- MusicIdentity separa artista, release e registrazione. Gli ID opachi appartengono al namespace originale. MBID di release e release group sono distinti. L'ISRC richiede corroborazione. Titolo e crediti, durata, album e marcatori di versione proteggono dalle fusioni arbitrarie. Il riferimento di libreria preferito mantiene la chiave con cui la riga è apparsa. L'artwork non vuoto e i metadati della copia preferita precedono i fallback. La provenienza è conservata per candidato, senza una mappa persistente per ogni campo.
+- Query recenti e brani aperti restano separati. Gli aperti conservano il riferimento di navigazione e si riconciliano quando riaperti con evidenza compatibile. Le vecchie voci restano leggibili; voci ambigue rimangono distinte. In italiano il comando è Cancella.
+- Home prima componeva tier per provider. Ora organizza Ripresa, Consigli, Creati per te e Scoperta. Le preferenze dei raggruppamenti esistenti restano leggibili. Gli album e gli artisti di scoperta usano le shelf già configurate e una scelta per tipo. La ricerca per genere e mood rimane separata dal feed Home.
+- Rimosso il montaggio delle shelf di genere esterne non corroborate. La causa possibile del caso Pop Rap è nella vecchia pipeline: prende artisti correlati senza verificare il genere e tenta il match del genere per sottostringa. Il caso specifico Biagio Antonacci / Luke Combs non è stato riprodotto su dati live.
+- Jams, Weekly Jams e Weekly Exploration continuano a condividere la query del profilo e preservano ordine. La coda locale conserva solo brani di libreria. Gli esterni chiamano playRecording come in 3A. Want, Get e l'anteprima esplicita rimangono disponibili nei rispettivi percorsi.
+- PlaybackSession, Bridge, reporter, scrobbling e motore nativo sono invariati. Discovery non apre sessioni audio. MusicBrainz identifica e arricchisce il catalogo. Jellyfin e AudioMuse suggeriscono brani della libreria. ListenBrainz fornisce il segnale comportamentale e i mix. Deezer resta nelle ricerche e nelle discovery esistenti. SoulSync risolve l'audio al comando Play.
+
+RANKING, BUDGET E CACHING
+useDiscoveryRecommendations usa un singolo seed realmente ascoltato sul server attivo e una query coalescibile. Il budget del nuovo coordinatore è fino a una chiamata ciascuna per server, AudioMuse e ListenBrainz Labs, indipendentemente dal numero di righe. AudioMuse restituisce ID che vengono risolti contro l'indice senza get per traccia. L'uscita è limitata, timeout 9 s e stale time 15 min. I server senza abort nativo possono finire in background; una risposta fuori tempo non alimenta la shelf. Restano le chiamate separate delle shelf legacy e delle playlist curate.
+Il ranking usa 1/(1+.18*posizione) per sorgente, un piccolo contributo di concordanza, affinità circoscritta, penalità per rigetto e confidenza dell'identità. Ignora i punteggi numerici non comparabili. Limita due risultati per artista e toglie i duplicati recenti dalla shelf nuova. La ripresa e le playlist curate conservano le proprie funzioni. Lo stesso ranker armonizza la rail di suggerimenti delle playlist. In assenza di storia reale o candidati remoti, l'interfaccia mostra una selezione dichiarata della libreria, limitata ai download quando la sorgente di libreria non è raggiungibile.
+La paginazione 4A espande localmente risultati già raccolti. I provider mantengono i loro limiti originari e i client mantengono rate-limit e abort. Due minuti di cache in memoria solo per metadati core MusicBrainz, privi di URL audio. Retry unico in superficie, stato per ramo interno.
+I termini Deezer del 27/10/2026 prevedono accesso approvato e approvazione per variazioni d'uso. Questa fase mantiene i percorsi esistenti e non aggiunge una cache per Deezer né chiamate Deezer in background nella shelf unificata. La conformità del perimetro preesistente e delle anteprime rimane da confermare con la documentazione dell'autorizzazione.
+https://developers.deezer.com/termsofuse
+https://musicbrainz.org/doc/About/Data_License
+https://listenbrainz.readthedocs.io/en/latest/users/api/index.html
+
+PROFILO, MISURAZIONI E LIMITI
+La soglia del modello resta 20 eventi. Solo la discovery Home usa il profilo ristretto agli eventi del server corrente. Il ranking del player continua con la policy precedente. MusicIdentity e RecommendationCandidate possono trasportare la futura identità stabile degli eventi esterni, senza sessione audio. Per integrarli nel profilo servono un'identità della registrazione effettivamente risolta e un ID stabile dell'evento confermato, una semantica distinguibile per fine/skip/errore e una chiave di dedup che non aggiunga il medesimo ascolto a quello importato da SoulSync. Niente nuovi invii di cronologia.
+Le fixture Roads, Teardrop, Get Lucky, Napule è ed Esibizionista coprono ranking/duplicati/versioni, non la qualità dei consigli sulle risposte del servizio. I GET pubblici di controllo non sono riusciti dall'ambiente Windows. Mancano quindi tempi e pertinenza live per questi seed. Il budget indicato si ricava dagli adapter, non è una misura di latenza su produzione. Anche ogni ordine di arrivo e ambiguità delle release legacy richiede una prova reale.
+VERIFICA AUTOMATICA
+- Jest completo: 431 suite, 3.628 test superati. La suite segnala handle pendenti alla chiusura, percio l'esecuzione finale ha usato --forceExit dopo il completamento dei test.
+- TypeScript, ESLint e git diff --check superati.
+- Gate architetturali: cicli, export inutilizzati, diramazioni per provider, unsafe, console e shim passano. Restano un errore di dimensione in createEngineBackend.ts (451/400, identico byte per byte all'archivio 3A) e due export usati solo dai test, resolveQueueFillProvider e mapPreviewTrack. I due file di questi export non sono stati modificati.
+- Il pacchetto incrementale contiene 100 file verificati byte per byte, 14 ancora non tracciati, e un manifest relativo a HEAD e all'archivio 3A. Gli APK, le immagini Android e i dati locali sono separati.
+
+DECISIONI PER IL COORDINATORE
+1. Mantenere il criterio conservativo su versioni e crediti senza identificatori corroborati. Una corrispondenza dubbia lascia due righe invece di fondere sorgenti forse diverse.
+2. Stabilire i diritti d'uso Deezer prima di estendere cache, risoluzione automatica e anteprime. I termini linkati sopra riservano l'accesso all'app approvata e prescrivono il widget per le registrazioni nel regime ordinario.
+3. Misurare richieste e pertinenza live sul dispositivo/hub usando una finestra di test concordata. La cache locale e il retry parziale sono verificati automaticamente. Il selettore tipologico espande un pool limitato; non c'e un cursore remoto condiviso.
+4. Per gli ascolti esterni del profilo riaprire il contratto di identita e idempotenza solo con il filone Hub. La conferma di consegna SoulSync della 3A resta l'evidenza disponibile per lo scrobble reale.
+
+APK E COLLAUDO ANDROID
+- APK locale firmato 2.19.1-lv.1-test, Android code 59, package com.arinora.rawarr.test.
+- SHA-256 6ecab223ab11e3661752b7052b77e000595f40542e41d34103bd874f9aa7ccf8. Il file installato corrisponde al SHA-256 locale. Bundle verificato rispetto ai sorgenti finali.
+- Sulla build finale, Daft Punk compare come risultato principale, i brani accreditati sono visibili e l'elenco e' organizzato per tipo. Flower In A Hurricane ha cinque righe visibili per artisti/incisioni diverse. Consigliati per te e Aperti di recente sono visibili. Zero eccezioni fatali nei canali AndroidRuntime consultati.
+- Corretto il taglio dei filtri e inserita la versione davanti agli altri dati del sottotitolo. La correzione finale di rilevanza e' verificata con altre 52 prove mirate (4 suite), TypeScript, lint mirato e controllo diff. La suite completa citata sopra precede solo quest'ultimo ritocco di ranking.
+- I cinque PNG sono screenshot della build finale in tema chiaro, acquisiti sul dispositivo. Modalita offline, tema scuro fisico, uscita audio e scrobble non sono stati riprovati per 4A. Nessuna riproduzione artificiale o scrittura sul conto di ascolto e' stata avviata.

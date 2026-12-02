@@ -1,0 +1,22 @@
+# Design e studi
+
+Studi preservati con il loro contesto originale. I riferimenti a fasi sospese
+o priorità precedenti descrivono il momento dello studio; per lo stato attuale
+vale la [roadmap](../roadmap/current.md).
+
+- [Studio implementato](../studio-ui.md): convenzioni correnti, mantenute al
+  percorso usato dalle istruzioni del repository.
+- [Settings e Studio UI 2.0](Music-First-Settings-Architecture.md): specifica
+  progettuale, senza migrazioni o nuovi livelli persistiti autorizzati.
+- [Matrice UX Music First](Music-First-UX-Priority-Matrix.md): findings e
+  priorità storiche; non certifica che i problemi siano tuttora riproducibili.
+- [Audit responsabilità dei provider](Yuzic-Music-First-Provider-Responsibility-Audit.md):
+  analisi del checkout precedente, conservata senza riscrivere gli esiti.
+- [Studio tecnico e delta](CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md): infrastruttura
+  Android Auto, ipotesi 6B, metadata-only e Music Intelligence. DHU pendente;
+  nessuna proposta è una funzionalità già consegnata.
+- [Sequenza di implementazione superata](../archive/2026-12-02/Music-First-Implementation-Sequence.md):
+  consultabile per motivazioni e criteri storici.
+
+I [prototipi locali](../../outputs/ui-prototypes/README.md) restano fuori dalla
+documentazione tecnica canonica. Questo consolidamento non avvia Studio 2.0.

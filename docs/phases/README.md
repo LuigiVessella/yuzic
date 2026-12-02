@@ -1,0 +1,24 @@
+# Report delle milestone
+
+Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. Le decisioni nei report sono storiche e non vengono riscritte.
+
+Le copie indicizzate hanno link relativi riallineati; gli originali locali restano in `build/` per manifest, procedure e pacchetti storici. Log, screenshot, APK e ZIP non entrano in questa directory né nei commit documentali.
+
+- [Yuzic-6A.6.1-Closure-Final-Report](Yuzic-6A.6.1-Closure-Final-Report.md)
+- [Yuzic-6A.7-Consolidation-20261202](Yuzic-6A.7-Consolidation-20261202.md)
+- [Yuzic-6A.7-Final-Playback-Stabilization-Report](Yuzic-6A.7-Final-Playback-Stabilization-Report.md)
+- [Yuzic-Fase-4A-report-coordinatore](Yuzic-Fase-4A-report-coordinatore.txt)
+- [Yuzic-Fase-5A-report-coordinatore](Yuzic-Fase-5A-report-coordinatore.md)
+- [Yuzic-Fase-6A-report-coordinatore](Yuzic-Fase-6A-report-coordinatore.md)
+- [Yuzic-Fase-6A.1-report-collaudo-coda](Yuzic-Fase-6A.1-report-collaudo-coda.md)
+- [Yuzic-Fase-6A.1-report-coordinatore](Yuzic-Fase-6A.1-report-coordinatore.md)
+- [Yuzic-Fase-6A.2-report-coordinatore](Yuzic-Fase-6A.2-report-coordinatore.md)
+- [Yuzic-Fase-6A.3-report-coordinatore](Yuzic-Fase-6A.3-report-coordinatore.md)
+- [Yuzic-Fase-6A.4-W-report-coordinatore](Yuzic-Fase-6A.4-W-report-coordinatore.md)
+- [Yuzic-Fase-6A.4.1-W-report-coordinatore](Yuzic-Fase-6A.4.1-W-report-coordinatore.md)
+- [Yuzic-Fase-6A.4.1-collaudo-telefono-prova](Yuzic-Fase-6A.4.1-collaudo-telefono-prova.md)
+- [Yuzic-Fase-6A.5-W-report-coordinatore](Yuzic-Fase-6A.5-W-report-coordinatore.md)
+- [Yuzic-Fase-6A.6-W-report-coordinatore](Yuzic-Fase-6A.6-W-report-coordinatore.md)
+- [Yuzic-Fase-6A.6.1-android-recheck](Yuzic-Fase-6A.6.1-android-recheck.md)
+- [Yuzic-Fase-6A.6.1-report-coordinatore](Yuzic-Fase-6A.6.1-report-coordinatore.md)
+- [Collaudo reonboarding closure-r1, superato dalla Closure finale](closure-r1-reonboarding/ANDROID-CHECK-20261202.md)

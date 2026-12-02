@@ -4,6 +4,8 @@
 *.jks
 *.keystore
 build/
+/*.apk
+/*.zip
 /.local/
 /releases/
 ios/Pods
