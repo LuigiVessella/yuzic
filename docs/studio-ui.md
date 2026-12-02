@@ -4,6 +4,12 @@ The `feature/studio-ui` branch applies the visual direction reviewed in
 `outputs/ui-prototypes/yuzic-studio.html` to the existing React Native UI.
 The prototype remains a design reference, not app code or sample data.
 
+Phase 4A uses the same components and tokens for its discovery changes.
+Search shows entity-type tabs and one result list with a partial retry.
+Home puts recommendations and actual mixes directly after resumption.
+Downloaded and library labels describe availability, and album-level play
+for a browsed release explicitly identifies the library subset.
+
 ## Presentation
 
 - Home retains its sections, ordering, pagination and settings. Quick Picks

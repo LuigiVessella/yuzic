@@ -2,6 +2,10 @@
 
 ## Docs map
 
+Start from [`docs/README.md`](docs/README.md) for canonical documents and the
+active roadmap. Phase reports and archived plans retain their historical
+results; they do not override the current roadmap or authorize implementation.
+
 Read the doc that covers what you're touching before you touch it — these are
 kept current, and a change that contradicts one is a change that needs the doc
 updated in the same commit.

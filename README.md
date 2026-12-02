@@ -31,6 +31,9 @@
 
 ## Contributing
 
+See the [documentation index](docs/README.md) for the current architecture,
+Music First vision, roadmap and milestone history.
+
 For this personal fork's Android test builds and releases, see
 [the fork build and release guide](docs/fork-releases.md).
 

@@ -43,6 +43,21 @@ These principles are why the sections below look the way they do:
   replacement. Build the abstraction the real providers need, not one for
   providers that do not exist.
 
+### Musical identity resolution
+
+Recommendation identity and audio-source identity are separate. The shared
+music identity resolver may use an existing recording or artist MBID, a
+bounded 30-day persistent cache, the shared public MusicBrainz client, or an
+explicitly enabled authenticated ListenBrainz metadata lookup. HTTP 503/429
+responses are temporary and are never written as negative cache entries.
+
+ListenBrainz metadata lookup is opt-in in the ListenBrainz settings and does
+not enable direct scrobbling. The existing per-server ListenBrainz token is
+the only credential used. A ListenBrainz recording mapping is accepted only
+when title and artist evidence agree; ambiguous artist mappings remain
+unresolved. Discovery audio failures remain separate from identity failures
+and must not mark a musical pool exhausted.
+
 **Non-goals.** Deliberately out, so they are not re-proposed by accident:
 
 - **Playlist import** — no local playlist framework, pending-import workflow or
@@ -274,6 +289,19 @@ directly.
 
 ### Queue edits, starts and playback recovery
 
+Explicit starts reserve a playback generation at the point of selection, before
+fetching a song, album, radio or bridge session. The PlaybackSession aborts the
+previous intent. Starters wait for submitted transport commands and check the
+generation before changing the queue. The engine backend submits queue and
+transport commands in order and rejects stale queue reads. An app pause during
+Bridge preparation keeps the handoff paused. Tab navigation leaves preparation
+running, with status and Cancel in the tab dock.
+
+MediaSession and Android Auto may drive the engine directly. Engine 1.3.2 does
+not label every event with its command or queue occurrence, so JavaScript
+cannot arbitrate every race with those clients. Engine playback events are
+separate from an acknowledged queue command.
+
 Queue persistence requests position preservation only when the saved server and
 active song still match. New user-selected playback explicitly resets the
 checkpoint through `playbackStarters` before replacing the queue, including a
@@ -297,6 +325,49 @@ entire queue. Repeated native network errors also preserve the queue after
 automatic recovery is exhausted. The player offers Retry after connectivity
 returns. Retry reloads the same queue occurrence and seeks to the captured
 position, refreshing URLs where possible and retaining the other entries.
+
+### Temporary resources and native resumption
+
+The Bridge's current handoff still replaces the runtime queue. Android engine
+1.3.2 serializes the native queue, including URI and headers, through
+`EngineCore.rememberForResumption` and `ResumptionCodec`. The file is encrypted
+and private. A surviving process can instead return the live queue to a new
+JavaScript context. Redux filtering alone cannot protect native resumption.
+Android SimpleCache and iOS DiskCache key audio by media ID, which currently
+includes the Bridge session for external tracks. Android can also persist a
+redirect URI in its cache metadata. The public Track contract has no per-item
+resumption or disk-cache exclusion.
+
+The proposed engine change is a per-track transient flag, propagated through
+the Track records and cache selection on both platforms. Android should keep
+the last durable resumption snapshot during a temporary interruption, filter
+transient entries in mixed snapshots, and project the active occurrence by
+index. Cold resumption uses durable entries, while a surviving engine may
+re-expose transient resources in memory to the app. Recognize the legacy
+`local:song:ext:externalStreaming:` media ID prefix on read, remove those
+entries from the encrypted snapshot, and evict only matching native cache
+resources. Keep the intentional Bridge configuration in the platform keystore.
+Add the flag and regression tests in the engine upstream or as a pinned,
+versioned fork patch until upstream ships it.
+
+### Song Radio
+
+The existing song-menu mix action starts an explicit library-only radio around
+the selected song. It starts the seed immediately and keeps the same seed for
+refills while ranking against the recent listening context. When enabled for
+Song Radio, ListenBrainz Labs supplies candidates by recording MBID. The
+catalog's local-first index resolves these conservatively, rejecting ambiguous
+or incompatible weak matches. The existing AudioMuse or server similarity
+provides fallback. The usual Autoplay and Smart Shuffle provider order is
+independent of this mode. Radio avoids duplicate recordings and caps consecutive
+tracks by one artist. Empty and failed providers yield observable diagnostics
+without changing the current playback.
+
+`RecommendationCandidate` carries recording IDs, credits and ranking metadata.
+It is independent of the library Song, the queue occurrence and the resolved
+audio URL. Future mixed playback can resolve this reference local-first and
+prepare one external successor in the Bridge after validating the two-slot and
+Range-release contract.
 
 ### Adding a new persisted playback dimension
 
@@ -560,14 +631,61 @@ that belongs to one control rather than to the kind (the 15-second jump buttons
 hide on a preview, which is still seekable) lives beside that control.
 
 The SoulSync Bridge uses `externalStream` for a finite, seekable session.
-Search prepares it asynchronously before replacing playback. The ready audio
+`PlayingContext` exposes `playRecording` for a single recording. It uses
+`PlaybackSession` to register the user's intent before resolving a catalogue
+reference, reuses the indexed local-first match and existing resource resolver
+for downloads and library audio, then checks whether the Bridge can prepare a
+full track. Weak name matches require a unique and compatible edition. A saved
+recording identifier can match a library copy before a catalogue lookup.
+All entry points share the pending state and cancellation. Collection actions
+keep their existing queue semantics. An explicit preview action uses the
+preview player's separate clip path.
+
+If the Bridge is needed, it prepares the track before replacing playback. The ready audio
 URL and Bearer header live on the playable resource in memory. These sessions
-are excluded from queue persistence, server queue sync, scrobbling and
-autoplay. Their credentials apply only to audio.
+are excluded from Redux queue persistence, server queue sync, ordinary
+scrobbling and server-seeded autoplay. Their original recording metadata can seed
+[Continuous Discovery](continuous-discovery.md) for recommendations. The optional
+[Universal Autoplay](universal-autoplay.md) continuation projects ready successors
+from the same session queue and tags stream reporting with native occurrence IDs.
+The shared Bridge preparation evaluates provenance-aware title, credit,
+version and duration evidence for both direct playback and continuation.
+The caller decides whether to accept an ambiguous result. An explicitly
+confirmed ambiguous result keeps its session lifecycle but emits no listen
+reports. Resolved audio remains unverified and the resource omits catalogue
+recording IDs.
+The existing engine `ended` event is forwarded as `queueEnded` with the active
+media ID. This lets the continuation join a pending preparation after natural
+exhaustion without treating pause or stop as a reason to resume. Next uses
+the first eligible successor. A queue row action targets one occurrence,
+whose failure is recorded on that row while natural continuation stays
+eligible for other candidates.
+Tagged progress far short of a known duration leaves early-end retry to the
+engine.
+An `endedEarly` failure for the current external occurrence joins bounded
+continuation recovery. If no successor can be recovered, the player pauses,
+clears buffering and exposes `unavailable` while retaining the current resource
+and pending candidates; repeated failures do not fall through to queue removal.
+Their credentials are used for audio and the Bridge's
+own playback reporting. Android tags samples with a media ID, sequence and a
+monotonic audible-time counter for the Bridge occurrence. The service keeps
+this counter while JavaScript is suspended and retains up to three final
+samples in memory if the event sink detaches. JavaScript reconciles samples
+with known queue occurrences and retains progress during explicit activation.
+The JavaScript fallback on other sinks counts only short observed intervals.
+Seek distance never adds to listened time. Updates are cumulative, serialized
+per session, and separate from Jellyfin and direct ListenBrainz scrobbling.
+The reporting duration never decreases below the already known musical
+duration: a truncated file's shorter native length must not lower scrobble
+eligibility. Audible milliseconds remain a separate cumulative measurement.
+After native detach the reporter sends its final progress before releasing
+the session. Losing the JavaScript process also loses the in-memory mapping.
 The playback heartbeat, stop reporting, bookmarks and listen checkpoints
 also exclude content without scrobble capability. This keeps a bridge
 session ID out of music server APIs and preserves the preceding listen's
-checkpoint until that listen is finalized.
+checkpoint until that listen is finalized. The versioned engine patch also skips
+native resumption and disk caching for external audio. See
+[Continuous Discovery](continuous-discovery.md#ephemeral-resources).
 
 ## 4. `useSync` — the catalog pipeline
 
@@ -859,7 +977,19 @@ answer that, and which one a job uses depends on how many providers can do it.
   the enabled backups and online state. Answers are remembered per source and
   subject in MMKV (misses for a week, hits for a month, failures not at all) —
   never written onto the entity, so switching a backup off restores the
-  placeholder at once. A mapper must say "no image" honestly: Jellyfin/Emby
+  placeholder or a local fallback. A transport failure gets one automatic
+  retry after the five-minute backoff, only while a surface still observes the
+  gap; the request is shared across observers, and the timer is canceled when
+  the last surface unmounts, the source is disabled, or the app goes offline.
+  Recommendation artwork uses an exact typed release or an independently
+  cached recording subject. Exact release subjects skip title-based album
+  lookups. A subject notification refreshes mounted React image surfaces
+  without changing the pending recording or native playback resource. The
+  native queue and MediaSession receive artwork known when the item is
+  projected; `PlayerBackend` has no metadata-only artwork update, so a later
+  lookup does not refresh an already projected native item. Known artwork feeds
+  the native queue projection.
+  A mapper must say "no image" honestly: Jellyfin/Emby
   check `ImageTags` (`itemCover`), Deezer's empty-hash silhouette is no picture
   (`imageCover`), Navidrome 0.64+ omits `coverArt`. No list, fetcher or screen
   looks pictures up itself.
@@ -1007,14 +1137,33 @@ capability.
 
 ## 10. Discovery — local-first, provider mixes, and generated playlists
 
-Home discovery is off by default and layered so the local tier always works
-with zero external calls.
+The Home feed groups resumption, recommendations, authored mixes, and discovery
+by musical purpose. The local tier works with zero external calls. Each external
+integration keeps its existing opt-in and attribution surfaces.
+
+Search retains independently settling provider legs and publishes one reconciled
+feed. `MusicIdentity` compares namespaced references, scoped MBIDs, release type,
+credits, duration and edition qualifiers. ISRC corroborates a compatible
+recording. The same feed key survives a later publication of a download or
+library reference. Search caches MusicBrainz core metadata for two minutes
+without audio URLs. Type filters and expansion paginate the bounded result pool
+on-device. Opened results store identity evidence alongside their native
+navigation reference and reconcile when a compatible copy is opened again.
+
+Home recommendations take a real library seed from scoped listening history.
+One cached coordinator blends bounded candidate lists from matching capabilities:
+server similarity, AudioMuse and configured ListenBrainz Labs. AudioMuse
+item IDs are joined against the existing catalogue index. Rank fusion disregards
+incomparable provider scores, caps corroboration, and applies listening affinity,
+early rejection and artist diversity. Library sampling provides a named fallback.
+The playlist recommendation rail uses the same reconciliation and ranking. Mix
+order and player queue policy remain with their existing owners.
 
 Deezer supplies catalogue suggestions and samples; MusicBrainz supplies canonical
 identity and paged discographies; ListenBrainz supplies personal mixes. All three
 ListenBrainz shelves select from one shared per-user query. Before playback the
 mix is resolved against the library and only owned tracks enter its full-audio
-queue; tapping an unowned track opens the shared acquisition actions. The player
+queue; tapping an unowned track uses `playRecording`. The player
 also rejects unresolved external recording ids at its stream-URL boundary.
 
 Discovery caches hold candidates, not library exclusions: the shared identity

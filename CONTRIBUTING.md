@@ -106,6 +106,9 @@ E2E coverage uses Maestro against an installed dev-client build — see
 
 ## Where things are
 
+The [documentation index](docs/README.md) identifies current sources of truth,
+the active roadmap, phase reports and archived design decisions.
+
 - [`docs/architecture.md`](docs/architecture.md) — the four patterns the app
   is built on (`ApiAdapter`, `playbackSlice`, `contentKind`, `useSync`). Read
   this before adding a provider, a player behaviour, or a synced resource.

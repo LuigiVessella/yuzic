@@ -102,6 +102,13 @@ e si verificano esplicitamente tutte le patch.
 
 ## Provare il codice su develop
 
+Per una prova identificabile usare `build-apk.ps1 -Phase 6A.7-test-r4`:
+il suffisso `-fase-<Phase>` compare nel nome APK/JSON e il JSON registra fase
+e data. Senza `-Phase` resta il nome compatibile `Yuzic-Test-<versione>-arm64`
+atteso dal confezionatore release, anche con `-Channel Release`; il canale
+effettivo e la versione visibile sono nei metadati. Il suffisso non cambia
+package, codice Android o certificato.
+
 ```powershell
 cd C:\Users\vesse\Progetti\yuzic
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\fork\build-apk.ps1 -CheckOnly

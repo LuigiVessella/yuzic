@@ -206,6 +206,24 @@ The user imports a PKCS#12 bundle (`.p12`/`.pfx`) plus its password under
 
 ## Integrations
 
+Unified discovery reuses the catalogues and endpoints in this document.
+Search delivers their results incrementally and coalesces equal recordings
+after corroborating identity. Home can use one server similarity request, one
+AudioMuse similarity request, and one ListenBrainz Labs request for a single
+seed, subject to reachability and opt-in. Labs requires both the Home and
+experimental Song Radio uses. Some adapters enforce their own cache and rate
+limits, so an app-level request may be served from cache.
+
+MusicBrainz core identity metadata is CC0. Supplementary data has its own
+attribution and licence requirements. Provider information remains accessible
+in Connections and in existing content-specific credit surfaces.
+
+Deezer results continue to come from the existing catalogue searches and
+configured shelves. An expansion of Deezer usage requires approval under its
+[developer terms](https://developers.deezer.com/termsofuse). The unified
+recommendations shelf adds zero Deezer requests. The new search cache is limited
+to MusicBrainz core metadata.
+
 Every one of these is off until you turn it on. Nothing here is required for
 the app to work.
 
@@ -335,6 +353,10 @@ Two independent things:
   app — enables direct scrobbling and now-playing (routed under Settings →
   Scrobbling), and the made-for-you mixes (daily jams, weekly jams, weekly
   exploration) as their own Home shelves.
+- **Metadata lookup** is a separate opt-in on the ListenBrainz connection.
+  When enabled and authenticated, Yuzic may use the existing user token for
+  title/artist/release resolution. It does not enable scrobbling or now-playing
+  and has no separate credential.
 
 ### Cover Art Archive
 
@@ -342,6 +364,17 @@ Two independent things:
 
 No account. The first artwork backup for an album the server has no cover
 for: matched exactly by the MBID the server's tags carry, never by name.
+
+Artist Radio also carries the release MBID from its existing batch of
+ListenBrainz recording metadata. An explicitly identified front cover for the
+same release needs no archive listing. Recommendations with only a recording
+MBID can use the same ListenBrainz endpoint with `inc=release` in small batches
+when this artwork source is enabled and the image is requested. An explicit
+album title must agree with the response. Recording identity, `release.mbid`,
+`release_group_mbid`, and the artwork reference stay distinct: `caa_release_mbid`
+is used only with a positive `caa_id`, and a release-group id is never treated
+as a release id. This path uses no MusicBrainz or Deezer lookups.
+[ListenBrainz Recording Metadata](https://listenbrainz.readthedocs.io/en/latest/users/api/metadata.html#get-1-metadata-recording/)
 
 ### LRCLIB
 
@@ -545,7 +578,7 @@ with the same `User-Agent`.
 | `GET /release-group?artist={mbid}&inc=artist-credits&limit=25&offset=` | Progressive discography, including releases beyond the lookup's 25-item limit |
 | `GET /release-group?query=` | Resolving an album by artist + title (never to find a cover) |
 | `GET /release-group/{mbid}?inc=artist-credits` | External album page |
-| `GET /recording?query=` | Recording results in Search |
+| `GET /recording?query=` | Recording results in Search and bounded exact-credit lookup for an explicit discovery seed |
 | `GET /recording/{mbid}?inc=artist-credits+releases` | Reopening a recording from Search history |
 | `GET /release?release-group={mbid}&status=official&inc=media&limit=100` | Bounded edition metadata for choosing a representative track list |
 | `GET /release/{mbid}?inc=release-groups+recordings+artist-credits` | Selected edition's tracks; resolving a release id to the release-group Lidarr expects |
@@ -559,17 +592,19 @@ MusicBrainz track lists choose the earliest dated candidate among the first
 Only the selected edition's recording list is fetched; disc numbers survive.
 Preview matching checks title, duration and disc before using track position.
 
-Cover art comes from `https://coverartarchive.org/release-group/{mbid}/front-500`,
-built as a URL rather than requested by us — for a MusicBrainz album that is
-its own cover.
+MusicBrainz album pages and recordings with an unambiguous release group
+share the same artwork subject. The typed MBID names the release group for
+the enabled Cover Art Archive backup. A MusicBrainz front flag alone does
+not resolve that cover. The enabled Deezer artwork backup requires a
+corroborated title, lead artist, year and release type for this subject.
 
 As a Metadata › Artwork backup (`src/providers/registry/coverBackups.ts`), for an
 album whose own source has no cover but carries an MBID, the listing is asked
 first: `GET https://coverartarchive.org/{release-group|release}/{mbid}` — the
 kind the server stated, then the other — and the cover is used only when the
 listing has a front image. A 404/400 is a remembered "none" (re-asked after a
-week); any other failure is not remembered. No name search is ever made for a
-cover.
+week); other failures are eligible for retry. Exact MusicBrainz subjects
+only query the stated ID kind on the archive.
 
 ### Last.fm — `https://ws.audioscrobbler.com/2.0/`
 
@@ -594,7 +629,16 @@ Nothing else on the Last.fm API is called — see
 | `POST /submit-listens` (`listen_type: playing_now`) | Now-playing |
 | `GET /user/{user}/playlists/createdfor` | Finding the account's made-for-you mixes for their Home shelves |
 | `GET /playlist/{mbid}` | Reading one mix's tracks |
+| `GET /metadata/lookup/` | Opt-in recording/artist identity resolution for Continuous Discovery; authenticated with the existing account token |
+| `GET /metadata/recording/?recording_mbids=…&inc=release` | Keyless, batched release metadata for recommendation artwork when Cover Art Archive is enabled |
 | `GET https://labs.api.listenbrainz.org/similar-artists/json` | The Home "similar to what you play" shelf and similar artists on Pages. No auth — this is the public graph, and it's the Discovery switch rather than the account |
+| `GET https://labs.api.listenbrainz.org/similar-recordings/json` | Optional Song Radio candidates, keyed by the seed recording MBID. No token, enabled independently in Pages. Uses the public Labs dataset, a bounded metadata cache and rate-limit backoff. Audio is resolved from the library. |
+
+Created-for mixes use one playlist per type. The parser trusts a recognized
+JSPF source patch, or a dated title for the requested account from a known
+ListenBrainz creator when the patch is absent. Recommendation diagnostics record
+provider outcomes, HTTP status and aggregate counts. The normal Home shelves
+hide when they have no tracks.
 
 ### LRCLIB — `https://lrclib.net/api`
 
@@ -710,19 +754,74 @@ file tags, scan the affected server library and refresh the collection in Yuzic.
 Set up **Connections → SoulSync Bridge** with the private HTTPS address of
 the separate bridge and a device token. Tap the **Check and save connection**
 row to verify the connection and save both values in the platform keystore.
-The card shows validation, authentication and network errors. External track results
-in Search gain a Play button when the bridge is configured and the phone is
-the playback output. A library match plays normally.
+The card shows validation, authentication and network errors. Play for an
+individual catalogue track uses the same route from Search, opened results,
+recommendations, artist and album tracks, and the contextual menu. A reliable
+library match uses the normal resolver, including a download while offline.
+Bridge preparation requires a connection and phone playback. Play reports
+when full audio is unavailable or incompatible. A specific manual selection
+can confirm an ambiguous result. Its listen does not create a Bridge
+playback report. The preview action stays separate.
 
 The app calls `GET /v1/health`, creates a session with
 `POST /v1/sessions`, reads its progress with `GET /v1/sessions/{id}` and
-opens `GET /v1/sessions/{id}/audio` when ready. `DELETE /v1/sessions/{id}`
-cancels unused preparations. Every call, including native audio and Range
+opens `GET /v1/sessions/{id}/audio` when ready. Once native playback advances,
+`POST /v1/sessions/{id}/playback` sends cumulative `{ listenedMs, durationMs }`
+about every five seconds, on pause, and before releasing a detached session.
+The Bridge verifies that audio was opened and, for explicit successors, activated.
+`historyRecorded` acknowledges SoulSync history after ten seconds.
+`scrobbleEligible` acknowledges SoulSync's half-duration or four-minute threshold,
+whichever comes first, for tracks longer than 30 seconds. It precedes delivery
+to ListenBrainz. Yuzic sends `listenBrainzMode` on creation and playback updates.
+`server` allows SoulSync now-playing and submission. `disabled` and `direct`
+preserve history alone at the Bridge. External audio with unverified identity
+does not generate a direct ListenBrainz submission from Yuzic. Manual playback
+honors the selected route and automatic unverified successors use history only.
+`DELETE /v1/sessions/{id}` cancels unused preparations or releases detached
+sessions after any final progress has been acknowledged. If the last report
+cannot reach the Bridge, server expiry provides cleanup. Every call, including native audio and Range
 requests, sends the device token as a Bearer header. The bridge handles its
 own SoulSync sessions and was verified server-side with SoulSync 3.6.9.
 Preparation may take tens of seconds because SoulSync can stage a full
 temporary file before playback. Tailscale must be active on the phone for a
 private Tailscale Serve address.
+
+`POST /v1/sessions` accepts a fresh `occurrenceId` and `activationMode`.
+Manual playback uses `onAudio`. Experimental successors use `explicit`.
+Ready status supplies `selectedSource.selectionId`, descriptive metadata and
+`audioPath`. The optional `sourceArtist`, `sourceTitle`, and `sourceVersion`
+may come from `sourceResult` or `filenameHeuristic`. The optional
+`fieldProvenance` describes each field using `musicCatalog`, `providerCatalog`,
+`videoTitle`, `channel`, `filenameHeuristic`, or `titleText`. These are descriptive
+signals and the contract continues to return `identityStatus: unverified`.
+The source title retains literal parentheses and language variants. Edition
+and credit qualifiers are interpreted separately by the shared evaluator.
+After a successful native opening, `POST /v1/sessions/{id}/activate`
+takes `{ selectionId }`. The client samples native playback before promotion.
+It retains proven progress during activation and can confirm a lost response
+from the same selection's active or retiring status. Android reports audible
+time per occurrence independently of seeks and JavaScript callback timing.
+`GET /v1/sessions/{id}/lease` reads the remaining lifetime without renewing it;
+`POST /v1/sessions/{id}/lease` renews idle lifetime. Lookup of an unknown,
+foreign or expired session returns 404, and conflicting occurrence bodies
+return 409. Creation retries reuse the same occurrence and serialized body.
+See [Universal Autoplay](universal-autoplay.md) for boundaries and release order.
+
+Experimental discovery uses `GET /1/lb-radio/artist/{mbid}` for suggestions
+and `GET /1/metadata/recording/?recording_mbids=…&inc=artist%20release` to
+enrich up to 16 returned recordings in one request. The experimental external
+Autoplay setting opts in to these public, keyless requests. The Similar
+Recordings Labs setting governs its own endpoint separately. The old Top
+Recordings request can return 401 without authentication. Listen submission
+uses its separately selected route.
+Artist affinity can use the consistent first structured credit across plausible
+MusicBrainz recordings. A collaboration can use a title-only recording query
+followed by exact credit checks to avoid querying a joined artist name.
+
+Preparation survives switching tabs. The dock shows progress and Cancel, and
+selecting a different playable item, stopping, or changing the playback
+server/output supersedes the pending request. See the architecture notes for
+the native 1.3.2 resumption limit and the proposed transient-track policy.
 
 ### Downtify — your instance, `/api`
 
