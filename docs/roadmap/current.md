@@ -9,7 +9,7 @@ prova mancante sul binario specifico.
 | --- | --- | --- |
 | 6A.6.1 Artwork Reliability | **PASS** | Chiusura acquisita dal proprietario; [Closure finale](../phases/Yuzic-6A.6.1-Closure-Final-Report.md). I precedenti PARTIAL rimangono storici. |
 | 6A.7 Final Playback Stabilization | **Sorgenti validati; gate finale r4 da verificare** | [Fixture e patch client](../phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md). r4 disponibile, hash e firma verificabili; la sola build riuscita non costituisce PASS Android finale. |
-| 6B Native Autonomous Playback | **Nuova fase; preparazione del ramo autorizzata** | Il proprietario consente di procedere senza attendere il verbale r4. Baseline recuperabile; nessun delta nativo avviato senza mandato circoscritto. |
+| 6B Native Autonomous Playback | **Nuova fase; ramo locale preparato** | [Baseline e preparazione](6B-preparation.md). Il proprietario consente di procedere senza attendere il verbale r4; nessun delta nativo avviato senza mandato circoscritto. |
 | Android Auto | **Infrastruttura presente; collaudo DHU pendente** | Nessuna deduzione di compatibilità dalla sola presenza del servizio. [Studio tecnico storico](../design/CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md). |
 | Studio UI 2.0 | **Progettazione separata** | [Design e audit](../design/README.md); nessun redesign incluso nel consolidamento. |
 | Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. |
