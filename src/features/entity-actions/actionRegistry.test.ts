@@ -28,7 +28,7 @@ describe('_actionRegistrySummary', () => {
       'favorite', 'rating', 'addToQueue', 'addToEnd', 'addToPlaylist', 'sleepTimer', 'download',
       'goToAlbum', 'goToArtist', 'instantMix', 'generatePlaylist',
     ]);
-    expect(_actionRegistrySummary['song.external']).toEqual(['play', 'inLibrary', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+    expect(_actionRegistrySummary['song.external']).toEqual(['play', 'preview', 'inLibrary', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
     expect(_actionRegistrySummary['album.library']).toEqual([
       'favorite', 'rating', 'play', 'shuffle', 'addToNext', 'addToEnd', 'shuffleToQueue',
       'generatePlaylist', 'goToAlbum', 'viewExternal', 'share', 'download',
@@ -54,7 +54,10 @@ describe('_actionRegistrySummary', () => {
 function songLibraryCtx(overrides: Partial<SongLibraryActionContext> = {}): SongLibraryActionContext {
   return {
     kind: 'song', origin: 'library',
-    song: { album: { nativeId: 'a1' }, artist: { nativeId: 'ar1' } } as SongLibraryActionContext['song'],
+    song: {
+      contentKind: 'song', provenance: { origin: 'server', serverId: 'server' },
+      album: { nativeId: 'a1' }, artist: { nativeId: 'ar1' },
+    } as SongLibraryActionContext['song'],
     t, colors: { secondary: '#000', subtext: '#666' }, close: noop,
     isStarred: false, ratingsAvailable: false, rating: undefined,
     isDownloaded: false, isDownloading: false, isGeneratingPlaylist: false, similarPlaylistAvailable: false,
@@ -113,9 +116,9 @@ function songExternalCtx(overrides: Partial<SongExternalActionContext> = {}): So
       album: { nativeId: 'album-1', title: 'An Album' },
       artist: { name: 'An Artist' },
     } as SongExternalActionContext['song'],
-    t, colors: { secondary: '#000', placeholder: '#999' }, close: noop, onPlay: undefined,
+    t, colors: { secondary: '#000', placeholder: '#999' }, close: noop, canPlay: true, canPreview: false,
     isWanted: false, isInLibrary: false, canDownload: false, canDownloadTrack: false,
-    handlers: { play: noop, toggleWant: noop, openAlbumGet: noop, openTrackGet: noop, goToAlbum: noop, goToArtist: noop },
+    handlers: { play: noop, preview: noop, toggleWant: noop, openAlbumGet: noop, openTrackGet: noop, goToAlbum: noop, goToArtist: noop },
     ...overrides,
   };
 }
@@ -123,16 +126,16 @@ function songExternalCtx(overrides: Partial<SongExternalActionContext> = {}): So
 describe('songExternalActions', () => {
   // Go to album/artist are always offered: they need no downloader and no
   // ownership, only a title and a credit to resolve against.
-  it('shows Want and the two navigation rows with no downloader and no onPlay', () => {
+  it('shows Play, Want and navigation for a catalogue recording without a downloader', () => {
     expect(resolveActions(songExternalActions, songExternalCtx()).map(a => a.id))
-      .toEqual(['want', 'goToAlbum', 'goToArtist']);
+      .toEqual(['play', 'want', 'goToAlbum', 'goToArtist']);
   });
 
-  it('adds Play, GetSong and Get once wired up', () => {
+  it('offers an explicit preview independently of Play and Get', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx({
-      onPlay: noop, canDownload: true, canDownloadTrack: true,
+      canPreview: true, canDownload: true, canDownloadTrack: true,
     })).map(a => a.id);
-    expect(ids).toEqual(['play', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['play', 'preview', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
   });
 
   it('keeps album actions hidden when a single track has no album id', () => {
@@ -140,7 +143,7 @@ describe('songExternalActions', () => {
       canDownload: true, canDownloadTrack: true,
       song: { localId: 'track-1', album: { title: 'Single' }, artist: { name: 'An Artist' } } as SongExternalActionContext['song'],
     })).map(a => a.id);
-    expect(ids).toEqual(['want', 'getSong', 'goToArtist']);
+    expect(ids).toEqual(['play', 'want', 'getSong', 'goToArtist']);
   });
 
   it('hides Want entirely when the song has no localId', () => {
@@ -156,7 +159,7 @@ describe('songExternalActions', () => {
    */
   it('replaces Want and Get with an inert "in library" row once the track is owned', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx({
-      isInLibrary: true, onPlay: noop, canDownload: true, canDownloadTrack: true,
+      isInLibrary: true, canDownload: true, canDownloadTrack: true,
     })).map(a => a.id);
 
     // Owning it settles Want and Get; where the album and artist live is a
@@ -167,7 +170,7 @@ describe('songExternalActions', () => {
   it('leaves the inLibrary row out — and Want in — for a track nobody owns', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx()).map(a => a.id);
 
-    expect(ids).toEqual(['want', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['play', 'want', 'goToAlbum', 'goToArtist']);
   });
 });
 

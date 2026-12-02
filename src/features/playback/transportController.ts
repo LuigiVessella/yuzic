@@ -69,9 +69,9 @@ export interface TransportDeps {
 }
 
 interface TransportController {
-  skipToNext: () => Promise<void>;
-  skipToPrevious: () => Promise<void>;
-  skipTo: (index: number) => Promise<void>;
+  skipToNext: (signal?: AbortSignal) => Promise<void>;
+  skipToPrevious: (signal?: AbortSignal) => Promise<void>;
+  skipTo: (index: number, signal?: AbortSignal) => Promise<void>;
   pause: () => Promise<void>;
   resume: () => Promise<void>;
   seek: (positionSeconds: number) => void;
@@ -115,8 +115,9 @@ export function createTransportController(deps: TransportDeps): TransportControl
   };
 
   return {
-    async skipToNext() {
+    async skipToNext(signal) {
       await reportOutgoing();
+      if (signal?.aborted) return;
       const next = deps.currentIndex() + 1;
       // Past the end is the end, unless repeat is going to wrap it.
       if (next >= deps.queueLength() && deps.repeatMode() !== 'all') return;
@@ -131,8 +132,9 @@ export function createTransportController(deps: TransportDeps): TransportControl
       startIfItWasPlaying();
     },
 
-    async skipToPrevious() {
+    async skipToPrevious(signal) {
       await reportOutgoing();
+      if (signal?.aborted) return;
       if (deps.currentIndex() <= 0) return;
       deps.clearConnectionRetry?.();
       if (deps.remoteOwnsPlayback()) {
@@ -143,7 +145,7 @@ export function createTransportController(deps: TransportDeps): TransportControl
       startIfItWasPlaying();
     },
 
-    async skipTo(index: number) {
+    async skipTo(index: number, signal?: AbortSignal) {
       const resource = deps.resourceAt(index);
       if (!resource) return;
       // Tapping the track already playing is not a track change: filing a
@@ -151,6 +153,7 @@ export function createTransportController(deps: TransportDeps): TransportControl
       // clock would stop the play in progress ever reaching the threshold.
       if (index !== deps.currentIndex()) {
         await reportOutgoing();
+        if (signal?.aborted) return;
         deps.clearConnectionRetry?.();
         deps.markNewListen();
       }

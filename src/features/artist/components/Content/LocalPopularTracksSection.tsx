@@ -19,5 +19,5 @@ export default function LocalPopularTracksSection({ artist }: { artist: Artist }
     catalogueId: artistCatalogueIdOf(artist),
     enabled: catalogueEnabled,
   })
-  return <PopularTracksSection topTracks={topTracks} artistId={artist.nativeId} artistName={artist.name} />
+  return <PopularTracksSection topTracks={topTracks} artistName={artist.name} />
 }

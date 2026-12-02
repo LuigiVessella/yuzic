@@ -216,7 +216,7 @@ describe('WantsScreen', () => {
     const view = await render(<WantsScreen />);
     fireEvent.press(view.getByTestId('empty-action'));
 
-    expect(mockNavigate).toHaveBeenCalledWith('/(home)/(tabs)/(search)');
+    expect(mockNavigate).toHaveBeenCalledWith('/(home)/(tabs)/(search)/search');
   });
 
   it('opens the catalogue album when a release want is pressed', async () => {

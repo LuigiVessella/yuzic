@@ -2,11 +2,12 @@ import type { PlayerBackend } from '@/features/player/backend';
 import type { PlayableResource } from '@/features/playback/playableResource';
 import type { Song } from '@/domain/entities/Song';
 import { makeLocalId } from '@/domain/identity/LocalId';
-import { serverProvenance } from '@/domain/identity/Provenance';
+import { integrationProvenance, serverProvenance } from '@/domain/identity/Provenance';
 import type { QueueSegment } from './playingQueue';
 import { segmentAt } from './playingQueue';
 import type { QueueFillProvider } from './queueProviders';
 import { createAutoplayCoordinator, type AutoplayDeps } from './autoplayCoordinator';
+import type { PendingRecording } from './recordingReference';
 import { UNINFORMED_MODEL, type ListenerModel } from '@/features/listening/listenerModel';
 import { entityKey } from '@/features/listening/listenerKey';
 
@@ -69,12 +70,19 @@ function harness(over: Partial<{
   fails: boolean;
   /** Tiers asked after the default one, in order. */
   fallbacks: QueueFillProvider[];
+  radioCandidates: AutoplayDeps['radioCandidates'];
+  singleCandidates: AutoplayDeps['singleCandidates'];
+  canStageExternal: AutoplayDeps['canStageExternal'];
+  canFillSingle: AutoplayDeps['canFillSingle'];
+  setDiscoveryStatus: AutoplayDeps['setDiscoveryStatus'];
+  queueGeneration: AutoplayDeps['queueGeneration'];
   /** Runs inside the provider's fetch, for the things a listener can do while
    *  one is in flight — starting a different album, say. */
   duringFetch: (replaceQueue: (next: PlayableResource[]) => void) => void;
 }> = {}) {
   let queue = over.queue ?? [resource('1'), resource('2'), resource('3')];
   let segments = over.segments ?? [];
+  const pending: PendingRecording[] = [];
   const providerCalls: ProviderCall[] = [];
   const engineCalls: { name: string; args: unknown[] }[] = [];
   const loaded: { ids: string[]; startIndex: number; play: boolean; seek?: number }[] = [];
@@ -105,6 +113,14 @@ function harness(over: Partial<{
   const deps: AutoplayDeps = {
     backend: () => backend,
     providers: () => (over.noProvider ? [] : [provider, ...(over.fallbacks ?? [])]),
+    radioCandidates: over.radioCandidates,
+    singleCandidates: over.singleCandidates,
+    canStageExternal: over.canStageExternal,
+    pendingQueue: () => pending,
+    stageRecordings: entries => pending.push(...entries),
+    canFillSingle: over.canFillSingle,
+    setDiscoveryStatus: over.setDiscoveryStatus,
+    queueGeneration: over.queueGeneration,
     queue: () => queue,
     setQueue: next => { queue = next; },
     segments: () => segments,
@@ -138,12 +154,130 @@ function harness(over: Partial<{
     loaded,
     warnings,
     get queue() { return queue; },
+    pending,
     get segments() { return segments; },
     get bumps() { return bumps; },
+    replaceQueue(next: PlayableResource[]) { queue = next; segments = []; },
+    index(value: number) { over.currentIndex = value; },
   };
 }
 
 const ids = (queue: PlayableResource[]) => queue.map(r => r.song.nativeId);
+
+describe('Continuous Discovery', () => {
+  const context = 'discovery-1';
+  const segments: QueueSegment[] = [{
+    startIndex: 0, length: 1, source: { kind: 'user', contextType: 'adhoc', contextId: context, selection: 'discovery' },
+  }];
+  const seed = { ...song('catalogue-seed'), contentKind: 'preview' as const, provenance: integrationProvenance('deezer') };
+  const candidates = Array.from({ length: 8 }, (_, index) => {
+    const track = song(String(index + 10));
+    return { ...track, artist: { ...track.artist, name: `Artist ${index}` } };
+  });
+  const start = (h: ReturnType<typeof harness>, abort = new AbortController()) => {
+    h.coordinator.setSingleSeed(seed, context, abort.signal);
+    h.coordinator.confirmSingle(context);
+    return abort;
+  };
+
+  it('starts from an external recording without a listening model; keeps the seed and refills only from its pool', async () => {
+    const external = { ...resource('bridge-session'), song: { ...seed, contentKind: 'externalStream' as const, nativeId: 'bridge-session' } };
+    const singleCandidates = jest.fn().mockResolvedValue([
+      seed, ...candidates,
+      { ...candidates[0], localId: song('another-id').localId, externalIds: { mbid: 'other' }, provenance: integrationProvenance('deezer') },
+    ]);
+    const h = harness({ queue: [external], segments, singleCandidates });
+    start(h);
+    await h.coordinator.fillQueueIfLow();
+    expect(singleCandidates).toHaveBeenCalledWith(seed, expect.anything(), UNINFORMED_MODEL, expect.any(Array), [seed], expect.any(Function));
+    expect(ids(h.queue)).toEqual(['bridge-session', '10', '11', '12', '13']);
+    expect(h.queue[1].reference).toMatchObject({ context: 'autoplay', state: 'ready', libraryId: candidates[0].localId });
+    expect(new Set(h.queue.slice(1).map(item => item.reference?.occurrenceId)).size).toBe(4);
+    h.index(2);
+    await h.coordinator.fillQueueIfLow();
+    expect(ids(h.queue)).toEqual(['bridge-session', '10', '11', '12', '13', '14', '15']);
+    expect(singleCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it('stages four external references without requiring Bridge or projecting fake native items', async () => {
+    const external = candidates.map(track => ({ ...track, provenance: integrationProvenance('listenbrainz') }));
+    const h = harness({ queue: [resource('seed')], segments, canStageExternal: () => true,
+      singleCandidates: jest.fn().mockResolvedValue(external) });
+    start(h);
+    await h.coordinator.fillQueueIfLow();
+    expect(h.pending.map(entry => [entry.song.title, entry.reference.state])).toEqual(
+      external.slice(0, 4).map(track => [track.title, 'unresolved']),
+    );
+    expect(ids(h.queue)).toEqual(['seed']);
+    expect(h.engineCalls).toEqual([]);
+  });
+
+  it('refills usable recommendations while retaining an explicitly rejected row', async () => {
+    const external = candidates.map(track => ({ ...track, provenance: integrationProvenance('listenbrainz') }));
+    const h = harness({ queue: [resource('seed')], segments, canStageExternal: () => true,
+      singleCandidates: jest.fn().mockResolvedValue(external) });
+    start(h);
+    await h.coordinator.fillQueueIfLow();
+    h.pending[0].reference.state = 'unavailable';
+    await h.coordinator.fillQueueIfLow();
+    expect(h.pending.map(entry => entry.song.title)).toEqual(external.slice(0, 5).map(track => track.title));
+    expect(h.pending.filter(entry => entry.reference.state === 'unavailable')).toEqual([h.pending[0]]);
+  });
+
+  it('does not query providers with Autoplay disabled and does not retry an empty pool', async () => {
+    let enabled = false;
+    const singleCandidates = jest.fn().mockResolvedValue([]);
+    const h = harness({ queue: [resource('seed')], segments, singleCandidates, canFillSingle: () => enabled });
+    start(h);
+    await h.coordinator.fillQueueIfLow();
+    expect(singleCandidates).not.toHaveBeenCalled();
+    expect(h.providerCalls).toEqual([]);
+    enabled = true;
+    await h.coordinator.fillQueueIfLow();
+    await h.coordinator.fillQueueIfLow();
+    expect(singleCandidates).toHaveBeenCalledTimes(1);
+    expect(ids(h.queue)).toEqual(['seed']);
+  });
+
+  it('drops a late response from the previous intent after an album replaces the queue', async () => {
+    let finish!: (songs: Song[]) => void;
+    const singleCandidates = jest.fn(() => new Promise<Song[]>(resolve => { finish = resolve; }));
+    const h = harness({ queue: [resource('seed')], segments, singleCandidates });
+    const abort = start(h);
+    const filling = h.coordinator.fillQueueIfLow();
+    abort.abort();
+    h.replaceQueue([resource('album-1'), resource('album-2')]);
+    finish(candidates);
+    await filling;
+    expect(ids(h.queue)).toEqual(['album-1', 'album-2']);
+    expect(h.engineCalls).toEqual([]);
+  });
+
+  it('retries a temporary Discovery error after backoff and deduplicates the recovered batch', async () => {
+    jest.useFakeTimers();
+    try {
+      const setDiscoveryStatus = jest.fn();
+      const reportError: NonNullable<AutoplayDeps['singleCandidates']> = async (_seed, _signal, _listener, _recent, _exclude, trace) => {
+        trace('provider-result', { outcome: 'http-error', status: 503 });
+        return [];
+      };
+      const singleCandidates = jest.fn(reportError).mockImplementationOnce(reportError)
+        .mockResolvedValueOnce([candidates[0], candidates[0], candidates[1]]);
+      const h = harness({ queue: [resource('seed')], segments, singleCandidates, setDiscoveryStatus });
+      start(h);
+      await h.coordinator.fillQueueIfLow();
+      expect(setDiscoveryStatus).toHaveBeenLastCalledWith('temporarily-unavailable');
+      expect(ids(h.queue)).toEqual(['seed']);
+      await jest.advanceTimersByTimeAsync(29_999);
+      expect(singleCandidates).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(singleCandidates).toHaveBeenCalledTimes(2);
+      expect(ids(h.queue)).toEqual(['seed', '10', '11']);
+      expect(setDiscoveryStatus).toHaveBeenLastCalledWith();
+    } finally { jest.useRealTimers(); }
+  });
+});
+
 
 const tier = (
   id: QueueFillProvider['id'],
@@ -151,6 +285,16 @@ const tier = (
 ): QueueFillProvider => ({ id, isAvailable: () => true, fetchExtension });
 
 describe('topping the queue up', () => {
+  it('does not ask library providers to extend a preview when Bridge continuation refills', async () => {
+    const seed = resource('clip');
+    const preview: PlayableResource = { ...seed, song: { ...seed.song, contentKind: 'preview' } };
+    const h = harness({ queue: [preview] });
+    await h.coordinator.fillQueueIfLow();
+    expect(h.providerCalls).toEqual([]);
+    expect(h.queue).toEqual([preview]);
+    expect(h.engineCalls).toEqual([]);
+  });
+
   it('appends the new tracks to the queue and the player', async () => {
     const h = harness();
 
@@ -321,6 +465,18 @@ describe('topping the queue up', () => {
 });
 
 describe('a queue that moved while the fill was in flight', () => {
+  it('does not fill a replacement queue that happens to contain the same seed', async () => {
+    let generation = 1;
+    const h = harness({
+      queueGeneration: () => generation,
+      duringFetch: replace => {
+        generation++;
+        replace([resource('1'), resource('4')]);
+      },
+    });
+    await h.coordinator.fillQueueIfLow();
+    expect(ids(h.queue)).toEqual(['1', '4']);
+  });
   /**
    * Asking the tiers is several round trips, and the library tier answers on
    * nearly every server — so the window is real and the tracks coming back
@@ -416,6 +572,23 @@ describe('smart shuffle', () => {
 });
 
 describe('play similar', () => {
+  it.each([false, true])('tries server similarity after an empty or failed acoustic provider (%s)', async fails => {
+    const native = jest.fn().mockResolvedValue([song('native')]);
+    const h = harness({ returns: [], fails, fallbacks: [tier('native-similarity', native)] });
+    expect(ids(await h.coordinator.relatedTo(song('1'), 20))).toEqual(['native']);
+    expect(native).toHaveBeenCalledTimes(1);
+  });
+
+  it('never calls the fallback after cancellation during a provider request', async () => {
+    const controller = new AbortController();
+    const native = jest.fn().mockResolvedValue([song('native')]);
+    const h = harness({
+      duringFetch: () => controller.abort(),
+      fallbacks: [tier('native-similarity', native)],
+    });
+    expect(await h.coordinator.relatedTo(song('1'), 20, controller.signal)).toEqual([]);
+    expect(native).not.toHaveBeenCalled();
+  });
   it('asks the provider about the one song, excluding it from its own results', async () => {
     // The caller places the seed first itself; a provider returning it would
     // put it in the queue twice.
@@ -430,12 +603,12 @@ describe('play similar', () => {
     });
   });
 
-  it('answers null when no provider is configured, so the caller can fall back', async () => {
+  it('returns no candidates when no provider is configured', async () => {
     // Distinct from an empty list: null means "nobody was asked", which is
     // the case where the adapter's own similar-songs call is worth trying.
     const h = harness({ noProvider: true });
 
-    await expect(h.coordinator.relatedTo(song('7'), 20)).resolves.toBeNull();
+    await expect(h.coordinator.relatedTo(song('7'), 20)).resolves.toEqual([]);
   });
 
   it('answers an empty list when a provider found nothing', async () => {
@@ -443,6 +616,38 @@ describe('play similar', () => {
 
     await expect(h.coordinator.relatedTo(song('7'), 20)).resolves.toEqual([]);
   });
+});
+
+it('uses the initial radio seed for later fills and limits consecutive tracks by the same artist', async () => {
+  const listenbrainz = jest.fn().mockResolvedValue([song('4'), song('5'), song('6')]);
+  const h = harness({
+    currentIndex: 1,
+    segments: [{ startIndex: 0, length: 3, source: { kind: 'user', contextId: 'radio', contextType: 'adhoc' } }],
+    radioCandidates: listenbrainz,
+  });
+  h.coordinator.setRadioSeed(song('1'), 'radio');
+  await h.coordinator.fillQueueIfLow();
+  expect(listenbrainz.mock.calls[0][0].nativeId).toBe('1');
+  expect(h.providerCalls[0].recentSongs[0].nativeId).toBe('1');
+  expect(ids(h.queue)).toEqual(['1', '2', '3']);
+});
+
+it('appends only distinct recordings to a radio and does not re-add them on a refill', async () => {
+  const first = song('4');
+  const anotherEdition = song('5');
+  first.externalIds.mbid = anotherEdition.externalIds.mbid = 'recording-4';
+  const h = harness({
+    currentIndex: 0,
+    queue: [resource('1')],
+    segments: [{ startIndex: 0, length: 1, source: { kind: 'user', contextId: 'radio', contextType: 'adhoc' } }],
+    radioCandidates: async () => [first, anotherEdition],
+    returns: [],
+  });
+  h.coordinator.setRadioSeed(song('1'), 'radio');
+  await h.coordinator.fillQueueIfLow();
+  await h.coordinator.fillQueueIfLow();
+  expect(ids(h.queue)).toEqual(['1', '4']);
+  expect(h.engineCalls).toHaveLength(1);
 });
 
 /**

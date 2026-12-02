@@ -36,6 +36,8 @@ import type { Album } from '@/domain/entities/Album';
 import type { Playlist } from '@/domain/entities/Playlist';
 import type { Song } from '@/domain/entities/Song';
 import { ExternalRow } from './Rows';
+import { CATALOGUE_AFFINITY_SOURCE } from '@/providers/registry/recommendationSources';
+import { rankRecommendations, recommendationFromSong } from '@/features/recommendations/rankRecommendations';
 
 type Props = {
   playlist: Playlist;
@@ -100,6 +102,14 @@ export const ExternalRecommendedSection: React.FC<Props> = ({ playlist, songs, o
     networkMode: 'online',
   });
 
+  const recommendations = useMemo(() => {
+    const received = externalQuery.data ?? [];
+    const originals = new Map(received.map(song => [song.localId, song]));
+    return rankRecommendations(received.map((song, rank) => recommendationFromSong(song, CATALOGUE_AFFINITY_SOURCE, rank)), {
+      exclude: songs, limit: 8,
+    }).songs.map(song => originals.get(song.localId) ?? song);
+  }, [externalQuery.data, songs]);
+
   const handleDownloadExternalSong = useCallback(async (song: Song) => {
     if (!hasDownloader) return;
     if (!song.album.nativeId) {
@@ -153,12 +163,12 @@ export const ExternalRecommendedSection: React.FC<Props> = ({ playlist, songs, o
             <SkeletonListRow key={`recommended-loading-${index}`} />
           ))}
         </View>
-      ) : (externalQuery.data ?? []).length === 0 ? (
+      ) : recommendations.length === 0 ? (
         <Text style={[styles.emptyText, { color: colors.placeholder }]}>
           {t('playlist.recommended.externalEmpty')}
         </Text>
       ) : (
-        (externalQuery.data ?? []).map(song => (
+        recommendations.map(song => (
           <ExternalRow
             key={song.localId}
             song={song}

@@ -1,8 +1,7 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import { Text } from '@/components/Text';
 import { Ellipsis } from 'lucide-react-native';
-import { notify } from '@/components/toast';
 import { useSelector } from 'react-redux';
 import { selectHomeShelfItemCount } from '@/features/settings/home/state';
 import { useTranslation } from 'react-i18next';
@@ -74,7 +73,7 @@ export default function QuickPicksSection({ refreshKey = 0 }: Props) {
   const density = useListDensity();
   const icons = useIconSize();
   const albums = useAlbumsById();
-  const { playSong } = usePlayingActions();
+  const { playRecording } = usePlayingActions();
   const { resolvePlayableSong } = usePlayableSongResolver();
   const itemCount = useSelector(selectHomeShelfItemCount);
   // Stable while the picks are unchanged; see `useStableList`.
@@ -86,21 +85,7 @@ export default function QuickPicksSection({ refreshKey = 0 }: Props) {
   const columns = pageWidth >= 340 ? 2 : 1;
   const { openSongOptions } = useSongActionSheets();
 
-  const inFlightRef = useRef<string | null>(null);
-
-  // Resolved by the origin's own id: the resolver looks the track up fresh
-  // rather than trusting whatever fields this screen happens to hold.
-  const handlePress = async (song: Song) => {
-    if (inFlightRef.current === song.nativeId) return;
-    inFlightRef.current = song.nativeId;
-    try {
-      const playable = await resolvePlayableSong(song.nativeId);
-      if (playable) await playSong(playable.song);
-      else notify.error(t('common.playbackError'));
-    } finally {
-      inFlightRef.current = null;
-    }
-  };
+  const handlePress = (song: Song) => playRecording(song);
 
   const handleOptions = async (song: Song) => {
     const resolved = await resolvePlayableSong(song.nativeId, { allowNetwork: false });

@@ -11,6 +11,7 @@ import { BottomTabBarHeightCallbackContext } from '@react-navigation/bottom-tabs
 import { useTranslation } from 'react-i18next';
 
 import PlayingBar from '@/features/player/playingBar/PlayingBar';
+import BridgePreparationRow from '@/features/external-streaming/BridgePreparationRow';
 import Touchable from '@/components/Touchable';
 import { setToastClearance } from '@/components/toast/clearance';
 import { useTheme } from '@/features/theme/useTheme';
@@ -174,6 +175,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
     // apart, and the playing bar is a row like any other row — so both are
     // capped and centred together, as the two rows of one dock they are.
     <View style={styles.dockContent}>
+      <BridgePreparationRow />
       <PlayingBar />
       <View style={styles.tabRow}>
         <TabButton
@@ -266,6 +268,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 export default function TabsLayout() {
   return (
     <Tabs
+      initialRouteName="(home)"
       tabBar={props => <TabBar {...props} />}
       screenOptions={{
         headerShown: false,

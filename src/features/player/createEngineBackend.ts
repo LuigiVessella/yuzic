@@ -6,11 +6,13 @@ import type { PlayerBackend, BackendEvent } from './backend';
 import {
   applyEvent,
   createShadow,
+  shadowNamesTrack,
   toBrowseNode,
   toEngineTrack,
   toPlaybackProgress,
   type Shadow,
 } from './engineBackend';
+import { createEnginePlaybackSamples } from './enginePlaybackSamples';
 import { createEngineQueueSync } from './engineQueueSync';
 import { log } from '@/features/diagnostics/log';
 import { detailOf } from '@/features/diagnostics/errorDetail';
@@ -94,6 +96,13 @@ export function createEngineBackend(): PlayerBackend {
     settleReady = resolve;
   });
 
+  let transportTail = ready;
+  let transportPending = 0;
+  const transportCommands = new Set([
+    'setQueue', 'clearQueue', 'append', 'insertAt', 'removeAt', 'move', 'play', 'pause',
+    'stop', 'seekTo', 'skipToNext', 'skipToIndex', 'setRepeatMode',
+  ]);
+
   function fire(what: string, run: () => Promise<unknown>) {
     const report = (error: unknown) => {
       log.player.warn('engine call failed', { call: what, detail: detailOf(error) });
@@ -126,7 +135,12 @@ export function createEngineBackend(): PlayerBackend {
       }
     };
 
-    if (what !== 'setup') {
+    if (transportCommands.has(what)) {
+      transportPending++;
+      transportTail = transportTail.then(run).catch(report).then(() => {
+        transportPending--;
+      });
+    } else if (what !== 'setup') {
       // Callbacks queue in registration order, so calls stay in the order the
       // app made them rather than racing each other once the gate opens.
       ready.then(next, next);
@@ -155,8 +169,19 @@ export function createEngineBackend(): PlayerBackend {
     emit,
   });
   const { reconcileWithEngine, adoptEngineQueue, markEngineQueueKnown, reportTrackChange } = queueSync;
+  let reconciliationPending = false;
+  const samplePlayback = createEnginePlaybackSamples(emit, id => !transportPending && queueSync.recoverNativeTrack(id));
+  function afterTransport(reconcile: () => void) {
+    if (!transportPending) {
+      reconcile();
+      return;
+    }
+    const tail = transportTail;
+    void tail.then(() => afterTransport(reconcile));
+  }
 
   return {
+    whenTransportSettles: () => transportTail,
     setup() {
       // The gate already exists — see `ready` above. All this has to do is
       // open it once the engine is actually up.
@@ -183,26 +208,30 @@ export function createEngineBackend(): PlayerBackend {
         // list before it exists.
         if (!unsubscribeEngine) {
           unsubscribeEngine = api.addListener((event: Parameters<typeof applyEvent>[1]) => {
-            shadow = applyEvent(shadow, event);
-            if (event.type === 'stateChange') {
-              // `playing` only from the engine's own playing state, never from
-              // a play request — failure recovery relies on that; see
-              // BackendEvent.
-              emit({
-                type: 'stateChange',
-                buffering: event.state === 'buffering',
-                playing: event.state === 'playing',
+            if (event.type === 'trackChange' && transportPending && !shadowNamesTrack(shadow, event.index, event.id)) {
+              afterTransport(() => {
+                if (shadowNamesTrack(shadow, event.index, event.id)) samplePlayback(event);
+                reportTrackChange(event.index, event.id);
               });
+              return;
             }
+            shadow = applyEvent(shadow, event);
+            samplePlayback(event);
             if (event.type === 'trackChange') {
               reportTrackChange(event.index, event.id);
             }
             if (event.type === 'error') {
+              if (event.id && !shadow.queue.some(item => item.mediaId === event.id)) return;
               // Whole: rebuilding it by field is what dropped 1.3.0's parts.
               emit(event);
             }
             if (event.type === 'queueChange') {
-              void reconcileWithEngine();
+              if (reconciliationPending) return;
+              reconciliationPending = true;
+              afterTransport(() => {
+                reconciliationPending = false;
+                void reconcileWithEngine();
+              });
             }
           });
           adoptEngineQueue();

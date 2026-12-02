@@ -20,21 +20,21 @@ import store from '@/state/redux/store';
 import type { IntegrationProvider } from '../contracts/Provider';
 
 const MB_PROVENANCE = integrationProvenance('musicbrainz');
+let scopedClient: { url: string; client: MusicbrainzClient } | undefined;
 
 /**
  * The client for the server the user has chosen: their own when they have set
  * an address for it, the shared public one otherwise.
  *
  * Read at the moment of the call, so a change in Settings applies to the next
- * request without anything being rebuilt. The address is handed to the client
- * as its config; the integration itself never sees the store. A client for a
- * server of your own holds no state (it has no limiter to share), so making
- * one per call costs nothing, while the public one stays the single shared
- * client whose limiter every call must queue behind.
+ * request. Each address owns its cached recording metadata. The public one
+ * stays the single shared client whose limiter every call queues behind.
  */
 export function currentMusicbrainzClient(): MusicbrainzClient {
-  const serverUrl = selectSourceServerUrls(store.getState()).musicbrainz;
-  return serverUrl?.trim() ? mb.createMusicbrainzClient({ serverUrl }) : mb;
+  const url = selectSourceServerUrls(store.getState()).musicbrainz?.trim();
+  if (!url) { scopedClient = undefined; return mb; }
+  if (scopedClient?.url !== url) scopedClient = { url, client: mb.createMusicbrainzClient({ serverUrl: url }) };
+  return scopedClient.client;
 }
 
 /**

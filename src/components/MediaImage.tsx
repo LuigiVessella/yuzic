@@ -5,7 +5,7 @@ import { fontScaleCap } from '@/constants/design';
 import TurboImage from 'react-native-turbo-image';
 import { useSelector } from 'react-redux';
 import { buildCover, buildCoverCacheKey, coverIdentity, DRAWN_COVER } from '@/providers/registry/covers';
-import { CoverSource } from '@/domain/entities/Cover';
+import { coverSubjectKey, type CoverSource } from '@/domain/entities/Cover';
 import ThemedHeartCover from '@/components/ThemedHeartCover';
 import ThemedRadioCover from '@/components/ThemedRadioCover';
 import { selectActiveServerId } from '@/state/redux/selectors/serversSelectors';
@@ -28,7 +28,10 @@ import {
 function placeholderIdentity(cover: CoverSource): { seed: string; name: string } {
   const subject = 'subject' in cover ? cover.subject : undefined;
   if (subject?.kind === 'album') {
-    return { seed: `album:${subject.artistName}\u0000${subject.title}`, name: subject.title };
+    return { seed: `album:${subject.artistName}\u0000${subject.title}`, name: subject.title || subject.artistName };
+  }
+  if (subject?.kind === 'recording') {
+    return { seed: coverSubjectKey(subject), name: subject.artistName };
   }
   if (subject?.kind === 'artist') {
     return { seed: `artist:${subject.name}`, name: subject.name };

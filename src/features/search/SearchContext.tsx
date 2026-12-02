@@ -25,7 +25,7 @@ import {
   getFullyDownloadedAlbumIds,
 } from '@/features/offline/collectionState';
 
-import { dedupeAndSort, type SearchResult } from '@/features/search/searchRanking';
+import { dedupeAndSort, searchText, type SearchResult } from '@/features/search/searchRanking';
 import { planSearchLegs, type SearchFilters } from '@/features/search/searchLegs';
 import {
   searchLibraryLeg,
@@ -142,10 +142,10 @@ export const SearchProvider: React.FC<SearchProviderProps> = ({ children }) => {
   // Pre-compute lowercased strings once when library data changes, not on every keystroke.
   // With 9000 tracks this avoids 18,000 toLowerCase() calls per search query.
   const searchIndex: SearchIndex = useMemo(() => ({
-    tracks: tracks.map(t => ({ item: t, lc: `${t.title.toLowerCase()} ${t.artist.name.toLowerCase()}` })),
-    albums: albums.map(a => ({ item: a, lc: a.title.toLowerCase() })),
-    artists: artists.map(a => ({ item: a, lc: a.name.toLowerCase() })),
-    playlists: playlists.map(p => ({ item: p, lc: p.title.toLowerCase() })),
+    tracks: tracks.map(t => ({ item: t, lc: searchText(`${t.title} ${t.artist.name}`) })),
+    albums: albums.map(a => ({ item: a, lc: searchText(`${a.title} ${a.artist.name}`) })),
+    artists: artists.map(a => ({ item: a, lc: searchText(a.name) })),
+    playlists: playlists.map(p => ({ item: p, lc: searchText(p.title) })),
   }), [tracks, albums, artists, playlists]);
 
   const clearSearch = useCallback(() => {
@@ -164,7 +164,7 @@ export const SearchProvider: React.FC<SearchProviderProps> = ({ children }) => {
     setIsLoading(true);
     let errored = false;
     try {
-      const lowerQuery = query.toLowerCase();
+      const lowerQuery = searchText(query);
       const entityTypes = filters.entityTypes ?? ALL_SEARCH_ENTITY_TYPES;
 
       // Decide the legs up front rather than at each call site. A leg that

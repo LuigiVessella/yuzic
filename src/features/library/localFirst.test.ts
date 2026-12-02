@@ -7,6 +7,7 @@ import {
   localAlbum,
   localArtist,
   localSong,
+  matchRecommendedSong,
   preferLocalSong,
 } from './localFirst';
 
@@ -52,6 +53,23 @@ it('does not replace a known recording with a same-named different recording', (
   expect(preferLocalSong(index, browsed)).toBe(browsed);
 });
 
+it('requires a strong identifier for ambiguous editions and rejects a weak duration mismatch', () => {
+  const studio = song({ externalIds: { mbid: 'studio' } });
+  const other = song({ externalIds: { mbid: 'other' }, durationSeconds: 290 });
+  const candidate = {
+    recordingIds: {},
+    title: studio.title,
+    artist: studio.artist.name,
+    provider: 'listenbrainz' as const,
+    rank: 0,
+  };
+  const ambiguous = buildLibraryIndex({ songs: [studio, other], albums: [], artists: [] });
+  const unique = buildLibraryIndex({ songs: [studio], albums: [], artists: [] });
+  expect(matchRecommendedSong(ambiguous, candidate)).toEqual({ song: null, ambiguous: true });
+  expect(matchRecommendedSong(ambiguous, { ...candidate, recordingIds: { mbid: 'studio' } }).song).toBe(studio);
+  expect(matchRecommendedSong(unique, { ...candidate, durationSeconds: 290 })).toEqual({ song: null, ambiguous: true });
+});
+
 const album = (over: Partial<Album> = {}): Album => ({
   localId: 'local:album:srv:server-1:al1' as Album['localId'],
   nativeId: 'al1',
@@ -85,6 +103,15 @@ const indexOf = (over: { songs?: Song[]; albums?: Album[]; artists?: Artist[] } 
   buildLibraryIndex({ songs: over.songs ?? [], albums: over.albums ?? [], artists: over.artists ?? [] });
 
 describe('localSong', () => {
+  it('prefers a downloaded copy with the same recording ID and ignores an incompatible edition', () => {
+    const externalIds = { mbid: 'recording', isrc: 'recording-isrc' };
+    const original = song({ externalIds });
+    const incompatible = song({ nativeId: 'other', externalIds: { ...externalIds, isrc: 'other-isrc' } });
+    const downloaded = song({ nativeId: 'download', externalIds });
+    const index = indexOf({ songs: [original, incompatible, downloaded] });
+    expect(localSong(index, externalSong({ externalIds }), copy => copy !== original)).toBe(downloaded);
+  });
+
   it('answers a browsed sample with the library’s full track', () => {
     const mine = song();
     const index = indexOf({ songs: [mine] });

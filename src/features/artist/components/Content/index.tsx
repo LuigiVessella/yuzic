@@ -152,7 +152,7 @@ export default function ArtistContent({ model }: Props) {
       if (!artist) return null
       return isLocal
         ? <LocalPopularTracksSection artist={artist} />
-        : <PopularTracksSection topTracks={model.topTracks} artistId={artist.nativeId} artistName={artist.name} />
+        : <PopularTracksSection topTracks={model.topTracks} artistName={artist.name} />
     }
 
     if (item.kind === 'bio') {

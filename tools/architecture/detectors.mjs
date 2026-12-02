@@ -7,19 +7,46 @@
  * twice while this was written, each time because a matcher was improved on
  * one side only.
  */
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { isTest, sourceFiles } from './allowlist.mjs';
 
 /** Run a tool, keeping stdout even on a non-zero exit — these signal findings that way. */
-function run(cmd, argv) {
-  try {
-    // npx is a .cmd on Windows, which execFileSync cannot start without a shell.
-    return execFileSync(cmd, argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], shell: process.platform === 'win32' });
-  } catch (err) {
-    if (typeof err.stdout === 'string') return err.stdout;
-    throw err;
+export class ArchitectureToolUnavailableError extends Error {
+  constructor(tool, detail) {
+    super(`${tool}: tool unavailable${detail ? `: ${detail}` : ''}`);
+    this.name = 'ArchitectureToolUnavailableError';
   }
+}
+
+export class ArchitectureToolError extends Error {
+  constructor(tool, status, stderr) {
+    super(`${tool}: process exited ${status}${stderr ? `: ${stderr.trim().slice(0, 500)}` : ''}`);
+    this.name = 'ArchitectureToolError';
+  }
+}
+
+export function runTool(tool, argv) {
+  if (!existsSync(tool)) {
+    throw new ArchitectureToolUnavailableError(tool, 'file not found');
+  }
+  let started;
+  try {
+    started = spawnSync(process.execPath, [tool, ...argv], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    throw new ArchitectureToolUnavailableError(tool, error instanceof Error ? error.message : String(error));
+  }
+  if (started.error) {
+    throw new ArchitectureToolUnavailableError(tool, started.error.message);
+  }
+  if (started.status !== 0) {
+    throw new ArchitectureToolError(tool, started.status ?? 'without status', started.stderr);
+  }
+  return started.stdout ?? '';
 }
 
 // --- cycles -----------------------------------------------------------------
@@ -30,7 +57,7 @@ function run(cmd, argv) {
  * including the TypeScript path aliases, come from .madgerc.
  */
 export function cycles() {
-  const out = run('npx', ['--no-install', 'madge', '--circular', '--json', 'src']);
+  const out = runTool('node_modules/madge/bin/cli.js', ['--circular', '--json', 'src']);
   const parsed = JSON.parse(out.slice(out.indexOf('[')));
   return parsed
     .map(cycle => {
@@ -75,7 +102,7 @@ const isPlatformVariantDefault = line =>
   /^src\/[^:]+\.(ios|android|native|web)\.tsx?:\d+\s*-\s*default\b/.test(line);
 
 export function unusedExports() {
-  const out = run('npx', ['--no-install', 'ts-prune', '-p', 'tools/architecture/tsconfig.prune.json']);
+  const out = runTool('node_modules/ts-prune/lib/index.js', ['-p', 'tools/architecture/tsconfig.prune.json']);
   return [...new Set(
     out
       .split('\n')

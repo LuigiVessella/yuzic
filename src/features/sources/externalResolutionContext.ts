@@ -14,8 +14,8 @@ import type { RoutableAlbum, RoutableArtist } from './resolutionRoutes';
  * heavy; the component that provides them stays where it is.
  */
 type ResolutionContextType = {
-  resolveAndNavigateToAlbum: (item: RoutableAlbum) => void;
-  resolveAndNavigateToArtist: (item: RoutableArtist) => void;
+  resolveAndNavigateToAlbum: (item: RoutableAlbum, identityOnly?: boolean) => void;
+  resolveAndNavigateToArtist: (item: RoutableArtist, identityOnly?: boolean) => void;
 };
 
 export const ExternalResolutionContext = createContext<ResolutionContextType | null>(null);

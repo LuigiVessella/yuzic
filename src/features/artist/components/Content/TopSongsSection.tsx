@@ -1,16 +1,13 @@
-import React, { useCallback, useState } from 'react'
+import React, { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/Text'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { notify } from '@/components/toast';
 
 import { useApi } from '@/providers/registry/useApi'
 import { QueryKeys } from '@/state/query/queryKeys'
 import { MAX_TRACK_ROWS, ShowMoreTracks, visibleTrackRows } from './trackSection'
 import { useTheme } from '@/features/theme/useTheme'
-import { usePlayingActions } from '@/features/playback/PlayingContext'
-import { usePlayableSongResolver } from '@/features/song/usePlayableSongResolver';
 import TopTrackRow from '@/components/rows/TopTrackRow'
 import { spacing, typography } from '@/constants/design'
 import type { Artist } from '@/domain/entities/Artist'
@@ -40,8 +37,6 @@ export default function TopSongsSection({ artist }: Props) {
   const { colors } = useTheme()
   const { t } = useTranslation()
   const api = useApi()
-  const { playSong } = usePlayingActions()
-  const { resolvePlayableSong } = usePlayableSongResolver()
 
   const [showAll, setShowAll] = useState(false)
 
@@ -57,15 +52,6 @@ export default function TopSongsSection({ artist }: Props) {
     staleTime: 1000 * 60 * 60 * 24,
     queryFn: async () => (await getTopSongs?.(artist.name, TOP_SONG_LIMIT)) ?? [],
   })
-
-  const handlePress = useCallback(async (nativeId: string) => {
-    try {
-      const resource = await resolvePlayableSong(nativeId)
-      if (resource) await playSong(resource.song)
-    } catch {
-      notify.error(t('common.playbackError'))
-    }
-  }, [resolvePlayableSong, playSong, t])
 
   if (!songs?.length) return null
 
@@ -84,7 +70,6 @@ export default function TopSongsSection({ artist }: Props) {
           song={song}
           index={index}
           artistName={artist.name}
-          onPress={() => void handlePress(song.nativeId)}
         />
       ))}
       <ShowMoreTracks

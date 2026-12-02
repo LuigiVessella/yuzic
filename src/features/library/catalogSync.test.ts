@@ -247,7 +247,7 @@ describe('what a sync puts in the cache', () => {
     const api = makeApi({
       tracks: { list: jest.fn(async () => [withArtist('t1'), withArtist('t2')]), get: jest.fn() },
     });
-    const queryClient = new QueryClient();
+    const queryClient = client();
 
     await runCatalogSync({ queryClient, api, serverId: SERVER });
 
@@ -264,7 +264,7 @@ describe('compaction', () => {
   it('compacts once the sync has written everything it fetched', async () => {
     const trim = jest.spyOn(catalogStorage, 'trim');
 
-    await runCatalogSync({ queryClient: new QueryClient(), api: makeApi(), serverId: SERVER });
+    await runCatalogSync({ queryClient: client(), api: makeApi(), serverId: SERVER });
 
     expect(trim).toHaveBeenCalledTimes(1);
   });
@@ -273,7 +273,7 @@ describe('compaction', () => {
     const trim = jest.spyOn(catalogStorage, 'trim');
     const api = makeApi({ tracks: { list: jest.fn(async () => { throw new Error('down'); }), get: jest.fn() } });
 
-    const result = await runCatalogSync({ queryClient: new QueryClient(), api, serverId: SERVER });
+    const result = await runCatalogSync({ queryClient: client(), api, serverId: SERVER });
 
     expect(result.failed).toContain('tracks');
     expect(trim).toHaveBeenCalledTimes(1);

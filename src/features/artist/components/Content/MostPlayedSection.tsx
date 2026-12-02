@@ -4,11 +4,8 @@ import { Text } from '@/components/Text'
 import { useSelector } from 'react-redux'
 import { useTheme } from '@/features/theme/useTheme'
 import { useTranslation } from 'react-i18next'
-import { notify } from '@/components/toast';
 import { selectSongPlayCounts } from '@/state/redux/selectors/statsSelectors'
 import { useTracks } from '@/features/song/useTracks';
-import { usePlayingActions } from '@/features/playback/PlayingContext'
-import { usePlayableSongResolver } from '@/features/song/usePlayableSongResolver';
 import { useCatalogStore } from '@/features/library/useCatalogStore'
 import TopTrackRow from '@/components/rows/TopTrackRow'
 import { rankMostPlayedTracks } from './mostPlayed'
@@ -29,8 +26,6 @@ export default function MostPlayedSection({ artist }: Props) {
   const { tracks } = useTracks()
   const store = useCatalogStore()
   const playCounts = useSelector(selectSongPlayCounts)
-  const { playSong } = usePlayingActions()
-  const { resolvePlayableSong } = usePlayableSongResolver()
   const [showAll, setShowAll] = useState(false)
 
   // `rankMostPlayedTracks` works over a generic `{ id, artistId }` shape —
@@ -45,15 +40,6 @@ export default function MostPlayedSection({ artist }: Props) {
   // track in the library on every render of every artist screen, to read back
   // the handful of rows `ranked` names. It is indexed once for the app now.
   const tracksByNativeId = store.songByNativeId
-
-  const handlePress = async (nativeId: string) => {
-    try {
-      const resource = await resolvePlayableSong(nativeId);
-      if (resource) await playSong(resource.song);
-    } catch {
-      notify.error(t('common.playbackError'));
-    }
-  }
 
   return (
     <View>
@@ -71,7 +57,6 @@ export default function MostPlayedSection({ artist }: Props) {
             song={track}
             index={index}
             artistName={artist.name}
-            onPress={() => { void handlePress(track.nativeId); }}
           />
         );
       })}

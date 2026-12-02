@@ -1,5 +1,5 @@
-import React from 'react';
-import SourceBadge from '@/components/SourceBadge';
+import React, { useState } from 'react';
+import { resultKey } from '../searchRanking';
 import { View, StyleSheet } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Text } from '@/components/Text';
@@ -11,7 +11,6 @@ import { useReducedMotion } from '@/features/theme/useReducedMotion';
 import SkeletonListRow from '@/components/SkeletonListRow';
 import SpinningLoaderCircle from '@/components/SpinningLoaderCircle';
 import Touchable from '@/components/Touchable';
-import { getSourceMeta } from '@/features/sources/registry';
 import type { useSearchScreenModel } from '@/features/search/useSearchScreenModel';
 import RecentSearches from './RecentSearches';
 import SearchBrowse from '../browse/SearchBrowse';
@@ -19,16 +18,12 @@ import ResultRow from './results/ResultRow';
 
 type Model = ReturnType<typeof useSearchScreenModel>;
 
-/**
- * The scrollable body: recent searches when idle, a skeleton while loading,
- * or the results themselves — library rows in one flat list, "Other sources"
- * rows grouped under their source's own labelled header. Library and
- * external sections can appear together in the default `all` scope.
- */
+/** The search feed groups recordings and other entities by type. */
 export default function SearchResultsBody({ m }: { m: Model }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const reduced = useReducedMotion();
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   /**
    * Browse, recents, skeleton and results are four different bodies in one
@@ -74,6 +69,7 @@ export default function SearchResultsBody({ m }: { m: Model }) {
           entities={m.recentEntities}
           onQueryPress={m.onRecentQueryPress}
           onEntityPress={m.onRecentEntityPress}
+          onSongOptions={m.onRecentSongOptions}
           onRemove={m.onRemoveRecent}
           onClear={m.onClearRecent}
         />
@@ -83,11 +79,9 @@ export default function SearchResultsBody({ m }: { m: Model }) {
     return branch('browse', <SearchBrowse />);
   }
 
-  if (m.isLoading && m.libraryResults.length === 0 && m.externalResultsBySource.size === 0) {
+  if (m.isLoading && m.results.length === 0) {
     return branch('loading', <>{[...Array(8)].map((_, i) => <SkeletonListRow key={i} />)}</>);
   }
-
-  const pendingSource = Object.values(m.sourceStatuses).includes('pending');
 
   const row = (result: Parameters<typeof ResultRow>[0]['result']) => (
     <ResultRow
@@ -103,63 +97,47 @@ export default function SearchResultsBody({ m }: { m: Model }) {
     />
   );
 
+  const heading = (key: string) => (
+    <Text key={key} accessibilityRole="header" style={[styles.heading, { color: colors.secondary }]}>{t(key)}</Text>
+  );
+  const contents: React.ReactNode[] = [];
+  if (m.topResult) {
+    contents.push(heading('search.topResult'), <View key={resultKey(m.topResult)}>{row(m.topResult)}</View>);
+  }
+  for (const type of ['song', 'album', 'artist', 'playlist'] as const) {
+    const results = m.results.filter(result => result.type === type && result !== m.topResult);
+    if (!results.length) continue;
+    const section = `${m.query}:${type}`;
+    const limited = m.resultType === 'all' && expanded !== section;
+    contents.push(heading(`search.resultTypes.${type}`));
+    for (const result of limited ? results.slice(0, 8) : results) {
+      contents.push(<View key={resultKey(result)}>{row(result)}</View>);
+    }
+    if (limited && results.length > 8) {
+      contents.push(
+        <Touchable key={`expand:${type}`} accessibilityRole="button" onPress={() => setExpanded(section)} style={styles.retry}>
+          <Text style={[typography.label, { color: colors.secondary }]}>{t('library.seeAll')}</Text>
+        </Touchable>
+      );
+    }
+  }
   return branch('results', (
     <>
-      {m.resultScope === 'all' && m.libraryResults.length > 0 && (
-        <View style={styles.sourceHeader}>
-          <Text style={[styles.sourceHeaderText, { color: colors.subtext }]}>{t('search.scope.library')}</Text>
+      {contents}
+      {(m.failedSources.length > 0 || m.hasError || m.degraded) && (
+        <View style={styles.pending}>
+          {m.failedSources.length > 0 && (
+            <Text accessibilityLiveRegion="polite" style={[typography.caption, { color: colors.subtext }]}>{t('search.searchError')}</Text>
+          )}
+          <Touchable accessibilityRole="button" style={styles.retry} onPress={m.retry}>
+            <Text style={[typography.label, { color: colors.secondary }]}>{t('search.retry')}</Text>
+          </Touchable>
         </View>
       )}
-      {m.showLibraryResults && m.libraryResults.map(result => (
-        <View key={`local:${result.type}:${result.id}`} style={styles.resultBlock}>
-          {row(result)}
-        </View>
-      ))}
-
-      {m.showExternalResults && Array.from(m.externalResultsBySource.entries()).map(([sourceId, results]) => {
-        const status = m.sourceStatuses[sourceId];
-        const meta = getSourceMeta(sourceId);
-        const label = meta?.label ?? sourceId;
-        const color = meta?.color ?? colors.subtext;
-        const letter = label.charAt(0).toUpperCase();
-        return (
-          <React.Fragment key={sourceId}>
-            <View style={styles.sourceHeader}>
-              {m.showSourceHeaders && (
-                <SourceBadge letter={letter} color={color} />
-              )}
-              <Text style={[styles.sourceHeaderText, { color: colors.subtext }]}>{label}</Text>
-              {status === 'pending' && (
-                <SpinningLoaderCircle size={iconSize.loader} color={colors.subtext} />
-              )}
-              {status === 'failed' && (
-                <>
-                  <Text accessibilityLiveRegion="polite" style={[styles.sourceStatusText, { color: colors.subtext }]}>
-                    {t('search.sourceUnavailable')}
-                  </Text>
-                  <Touchable accessibilityRole="button" style={styles.retry} onPress={() => m.retrySource(sourceId)}>
-                    <Text style={[styles.sourceHeaderText, { color: colors.secondary }]}>
-                      {t('search.retrySource', { source: label })}
-                    </Text>
-                  </Touchable>
-                </>
-              )}
-            </View>
-            {results.map((result, i) => (
-              <View key={`external:${result.type}:${result.id}`} style={[styles.resultBlock, i === 0 && styles.resultBlockFirst]}>
-                {row(result)}
-              </View>
-            ))}
-          </React.Fragment>
-        );
-      })}
-
       {m.noResultsForScope && (
-        <Text testID="search-no-results" style={[styles.noResults, { color: colors.subtext }]}>
-          {t('search.noResults')}
-        </Text>
+        <Text testID="search-no-results" style={[styles.noResults, { color: colors.subtext }]}>{t('search.noResults')}</Text>
       )}
-      {m.isLoading && !pendingSource && <View style={styles.pending}><SpinningLoaderCircle size={iconSize.loader} color={colors.subtext} /></View>}
+      {m.isLoading && <View style={styles.pending}><SpinningLoaderCircle size={iconSize.loader} color={colors.subtext} /></View>}
     </>
   ));
 }
@@ -171,25 +149,8 @@ const BODY_EXITING = FadeOut.duration(motion.quick);
 
 const styles = StyleSheet.create({
   pending: { alignItems: 'center', paddingVertical: spacing.md },
-  resultBlock: {},
-  resultBlockFirst: {
-    paddingTop: spacing.sm,
-  },
-  sourceHeader: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.roomy,
-    paddingBottom: spacing.xs,
-  },
-  sourceHeaderText: {
-    ...typography.rowSubtitle,
-    fontWeight: '500',
-  },
-  sourceStatusText: { ...typography.caption },
-  retry: { minHeight: controlSize.minimumTarget, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  heading: { ...typography.label, paddingHorizontal: spacing.page, paddingTop: spacing.lg, paddingBottom: spacing.xs },
+  retry: { minHeight: controlSize.minimumTarget, justifyContent: 'center', paddingHorizontal: spacing.page },
   noResults: {
     ...typography.body,
     textAlign: 'center',

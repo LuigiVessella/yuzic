@@ -19,6 +19,7 @@ const JUKEBOX_POLL_MS = 1000;
 type SinkContextValue = {
   sink: PlaybackSink;
   isSwitching: boolean;
+  subscribeOutputChange?(listener: () => void): () => void;
 
   selectLocal(): Promise<void>;
   selectDlna(device: DiscoveredDevice): Promise<void>;
@@ -75,6 +76,11 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
   const [sink, setSink] = useState<PlaybackSink>(LOCAL_SINK);
   const [isSwitching, setIsSwitching] = useState(false);
   const [jukeboxState, setJukeboxState] = useState<JukeboxState | null>(null);
+  const outputListeners = useRef(new Set<() => void>());
+  const subscribeOutputChange = useCallback((listener: () => void) => {
+    outputListeners.current.add(listener);
+    return () => { outputListeners.current.delete(listener); };
+  }, []);
 
   const sinkRef = useRef<PlaybackSink>(sink);
   useEffect(() => { sinkRef.current = sink; }, [sink]);
@@ -107,6 +113,7 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
   }, [sink, api]);
 
   const selectLocal = useCallback(async () => {
+    if (sinkRef.current.kind !== 'local') outputListeners.current.forEach(listener => listener());
     const previous = sinkRef.current;
     if (previous.kind === 'local') return;
     setIsSwitching(true);
@@ -126,6 +133,7 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
   }, [api, disconnectDevice]);
 
   const selectDlna = useCallback(async (device: DiscoveredDevice) => {
+    outputListeners.current.forEach(listener => listener());
     setIsSwitching(true);
     try {
       if (sinkRef.current.kind === 'jukebox') {
@@ -141,6 +149,7 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
 
   const selectJukebox = useCallback(async (name: string) => {
     if (!api.jukebox) return;
+    outputListeners.current.forEach(listener => listener());
     setIsSwitching(true);
     try {
       if (sinkRef.current.kind === 'dlna') await disconnectDevice();
@@ -199,6 +208,7 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
   const value = useMemo<SinkContextValue>(() => ({
     sink,
     isSwitching,
+    subscribeOutputChange,
     selectLocal,
     selectDlna,
     selectJukebox,
@@ -209,7 +219,7 @@ export function PlaybackSinkProvider({ children }: { children: React.ReactNode }
     sinkSkipTo,
     jukeboxState: ownsPlayback(sink) ? jukeboxState : null,
   }), [
-    sink, isSwitching, selectLocal, selectDlna, selectJukebox,
+    sink, isSwitching, subscribeOutputChange, selectLocal, selectDlna, selectJukebox,
     sinkPause, sinkResume, sinkSeek, sinkLoadQueue, sinkSkipTo, jukeboxState,
   ]);
 

@@ -40,7 +40,7 @@ export function usePlayingBarAction(
   // theme's muted colour like every other quiet glyph.
   const { colors } = useTheme();
   const iconColor = colors.subtext;
-  const { skipToNext, currentSong, playSongInCollection } = usePlaying();
+  const { beginPlaybackIntent, skipToNext, currentSong, playSongInCollection } = usePlaying();
   const { albums } = useAlbums();
   const api = useApi();
   const isOffline = useIsOffline();
@@ -116,16 +116,17 @@ export function usePlayingBarAction(
 
           const base =
             albums[Math.floor(Math.random() * albums.length)];
+          const intent = beginPlaybackIntent();
 
           try {
             const detail = await api.albums.get(base.nativeId);
 
-            if (!detail.songs.length) return;
+            if (intent.signal.aborted || !detail.songs.length) return;
 
-            playSongInCollection(detail.songs[0], detail, true);
-            notify.success(t('playing.actions.randomAlbum', { title: detail.album.title }));
+            await playSongInCollection(detail.songs[0], detail, true, intent);
+            if (!intent.signal.aborted) notify.success(t('playing.actions.randomAlbum', { title: detail.album.title }));
           } catch {
-            notify.error(t('playing.actions.loadAlbumFailed'));
+            if (!intent.signal.aborted) notify.error(t('playing.actions.loadAlbumFailed'));
           }
         },
       };

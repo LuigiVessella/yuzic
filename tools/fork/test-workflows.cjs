@@ -23,5 +23,13 @@ assert.equal(fork.permissions.contents, 'read');
 const checks = workflow('pr-checks.yml');
 assert.ok(checks.on.push.branches.includes('develop'));
 assert.ok(checks.on.pull_request.branches.includes('develop'));
+// release-apk consumes the builder's default filename. Phase-labelled test
+// builds must not change that contract or the identity of Release artifacts.
+const builder = fs.readFileSync(path.join(root, 'tools/fork/build-apk.ps1'), 'utf8');
+const packager = fs.readFileSync(path.join(root, 'tools/fork/release-apk.ps1'), 'utf8');
+assert.match(builder, /\[string\]\$Phase = ''/);
+const outputName = builder.match(/\$apk = Join-Path \$ForkRoot "([^"]+)"/)[1];
+const inputName = packager.match(/\$apk = Join-Path \$ForkRoot "([^"]+)"/)[1];
+assert.equal(outputName.replace('$phaseSuffix', ''), inputName, 'Builder and release packager artifact paths must agree');
 assert.ok(fs.statSync(path.join(root, 'AGENTS.md')).size < 30 * 1024, 'Keep room for global instructions in the default Codex guidance limit');
 console.log('PASS: workflow isolation, tag/master checks, draft-only publishing and AGENTS size');

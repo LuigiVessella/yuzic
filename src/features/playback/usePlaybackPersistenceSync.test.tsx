@@ -65,16 +65,17 @@ function wrapperFor(store: ReturnType<typeof makeStore>) {
   return Wrapper
 }
 
-function makeHarness(overrides: { sessionOpen?: boolean } = {}) {
+function makeHarness(overrides: { sessionOpen?: boolean; resource?: PlayableResource } = {}) {
+  const current = overrides.resource ?? resource;
   const reportPlaybackProgress = jest.fn()
   const scrobble = jest.fn(async () => {})
   const adoptOpenServerSession = jest.fn()
   const persistPosition = jest.fn()
 
   const session = {
-    currentResource: () => resource,
+    currentResource: () => current,
     repeatMode: () => 'off' as const,
-    queue: () => [resource],
+    queue: () => [current],
     segments: () => [],
     currentIndex: () => 0,
     shuffleMode: () => 'off' as const,
@@ -100,7 +101,7 @@ function makeHarness(overrides: { sessionOpen?: boolean } = {}) {
     adoptOpenServerSession,
   } as unknown as PlaybackServices
 
-  const loaded = { currentSong: song, repeatMode: 'off', shuffleMode: 'off', queueVersion: 0 } as PlaybackSnapshot
+  const loaded = { currentSong: current.song, repeatMode: 'off', shuffleMode: 'off', queueVersion: overrides.resource ? 1 : 0 } as PlaybackSnapshot
   const empty = { ...loaded, currentSong: null } as PlaybackSnapshot
 
   return { session, services, loaded, empty, reportPlaybackProgress, scrobble, adoptOpenServerSession }
@@ -126,6 +127,15 @@ async function mount(harness: Harness, isPlaying: boolean, { load = true } = {})
     { wrapper: wrapperFor(makeStore()) }
   )
 }
+
+it('preserves the durable position, modes and queue while the current resource is ephemeral', async () => {
+  const h = makeHarness({ resource: { ...resource, song: { ...song, contentKind: 'externalStream' } } });
+  await mount(h, true);
+  await tick();
+  expect(h.services.persistence.current.persistQueue).not.toHaveBeenCalled();
+  expect(h.services.persistence.current.persistPosition).not.toHaveBeenCalled();
+  expect(h.services.persistence.current.persistRepeatMode).not.toHaveBeenCalled();
+});
 
 const tick = async () => { await act(async () => { jest.advanceTimersByTime(10_000) }) }
 

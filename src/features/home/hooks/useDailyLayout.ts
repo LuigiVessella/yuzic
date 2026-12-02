@@ -76,7 +76,7 @@ export function useDailyLayout(refreshKey = 0): HomeLayout {
   const artistSeedPool = useMemo(() => {
     return seededShuffle(
       [...libraryArtists]
-        .filter(a => a.name.trim() && a.name.toLowerCase() !== 'various artists')
+        .filter(a => (artistPlayCounts[a.nativeId] ?? 0) > 0 && a.name.trim() && a.name.toLowerCase() !== 'various artists')
         .sort((a, b) => (artistPlayCounts[b.nativeId] ?? 0) - (artistPlayCounts[a.nativeId] ?? 0))
         .slice(0, BECAUSE_SEED_POOL_SIZE),
       dailySeed

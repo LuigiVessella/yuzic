@@ -11,15 +11,18 @@ import {
   selectListenBrainzAuthenticated,
   useListenBrainzToken,
   listenBrainzCredentialScope,
+  selectListenBrainzMetadataLookupEnabled,
 } from '@/state/redux/selectors/listenbrainzSelectors';
 import {
   setUsername,
   setAuthenticated,
   disconnect,
+  setMetadataLookupEnabled,
 } from '@/state/redux/slices/listenbrainzSlice';
 import { selectActiveServer } from '@/state/redux/selectors/serversSelectors';
 import * as listenbrainz from '@/providers/integration/listenbrainz';
 import { setCredential, forgetCredentials } from '@/state/credentialCache';
+import SettingsRow from '../../components/SettingsRow';
 
 const ListenBrainzView: React.FC = () => {
   const { t } = useTranslation();
@@ -36,6 +39,7 @@ const ListenBrainzView: React.FC = () => {
   const [token, setLocalToken] = useState(cachedToken);
   useEffect(() => { setLocalToken(cachedToken); }, [cachedToken]);
   const isAuthenticated = useSelector(selectListenBrainzAuthenticated);
+  const metadataLookupEnabled = useSelector(selectListenBrainzMetadataLookupEnabled);
   const config = useMemo(() => (username && token ? { username, token } : null), [username, token]);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -122,6 +126,15 @@ const ListenBrainzView: React.FC = () => {
         connectivityLabel={t('settings.listenBrainz.connectivity')}
         onConnectivityPress={handlePing}
       />
+
+      {isAuthenticated && (
+        <SettingsRow
+          testID="listenbrainz-metadata-lookup"
+          label={t('settings.listenBrainz.metadataLookup')}
+          checked={metadataLookupEnabled}
+          onPress={() => dispatch(setMetadataLookupEnabled({ serverId, value: !metadataLookupEnabled }))}
+        />
+      )}
 
       {isAuthenticated && (
         <SettingsDisconnectButton

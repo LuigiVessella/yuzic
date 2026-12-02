@@ -12,6 +12,7 @@ interface PlaybackSettingsState {
   downloadQuality: AudioQuality;
   preferredCodec: PreferredCodec;
   autoplayEnabled: boolean;
+  externalAutoplayEnabled?: boolean;
   resumeLongTracksEnabled: boolean;
   queueSyncEnabled: boolean;
   showVolumeSlider: boolean;
@@ -89,6 +90,7 @@ const initialState: PlaybackSettingsState = {
   downloadQuality: 'high',
   preferredCodec: 'mp3',
   autoplayEnabled: true,
+  externalAutoplayEnabled: false,
   // Default-on: cross-device continuity and resume are what the user asked
   // for by pausing an audiobook or opening the app on a tablet.
   resumeLongTracksEnabled: true,
@@ -127,6 +129,9 @@ const playbackSlice = createSlice({
     },
     setAutoplayEnabled(state, action: PayloadAction<boolean>) {
       state.autoplayEnabled = action.payload;
+    },
+    setExternalAutoplayEnabled(state, action: PayloadAction<boolean>) {
+      state.externalAutoplayEnabled = action.payload;
     },
     setResumeLongTracksEnabled(state, action: PayloadAction<boolean>) {
       state.resumeLongTracksEnabled = action.payload;
@@ -192,6 +197,7 @@ export const {
   setDownloadQuality,
   setPreferredCodec,
   setAutoplayEnabled,
+  setExternalAutoplayEnabled,
   setResumeLongTracksEnabled,
   setQueueSyncEnabled,
   setShowVolumeSlider,
@@ -227,6 +233,8 @@ export const selectPreferredCodec = (state: PlaybackRootState): PreferredCodec =
 
 export const selectAutoplayEnabled = (state: PlaybackRootState): boolean =>
   state.settingsPlayback.autoplayEnabled;
+export const selectExternalAutoplayEnabled = (state: PlaybackRootState): boolean =>
+  state.settingsPlayback.externalAutoplayEnabled ?? false;
 
 export const selectResumeLongTracksEnabled = (state: PlaybackRootState): boolean =>
   state.settingsPlayback.resumeLongTracksEnabled;

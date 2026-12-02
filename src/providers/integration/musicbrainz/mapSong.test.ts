@@ -8,6 +8,10 @@ const releaseGroup: MbReleaseGroup = {
   id: 'e0be0716-0d95-3007-a562-e6e86fdbcc37',
   title: 'Discovery',
 };
+const releaseCover = {
+  kind: 'none', subject: { kind: 'album', mbid: releaseGroup.id, mbidType: 'release-group',
+    title: 'Discovery', artistName: 'Unknown Artist', exact: true },
+};
 
 /** A track entry from `getTracksForReleaseGroup` (`inc=recordings+artist-credits`). */
 const fullDto: MbTrack = {
@@ -41,17 +45,9 @@ describe('mapSong', () => {
         nativeId: 'e0be0716-0d95-3007-a562-e6e86fdbcc37',
         externalIds: { mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37', mbidType: 'release-group' },
         title: 'Discovery',
-        cover: {
-          kind: 'coverartarchive',
-          mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37',
-          mbidType: 'release-group',
-        },
+        cover: releaseCover,
       },
-      cover: {
-        kind: 'coverartarchive',
-        mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37',
-        mbidType: 'release-group',
-      },
+      cover: releaseCover,
       durationSeconds: 320,
       contentKind: 'song',
       trackNumber: 1,

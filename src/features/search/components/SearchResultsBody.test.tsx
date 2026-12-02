@@ -50,10 +50,10 @@ const baseModel = {
   showSourceHeaders: false,
   recentQueries: [] as string[],
   recentEntities: [] as unknown[],
-  libraryResults: [] as unknown[],
-  externalResultsBySource: new Map<string, unknown[]>(),
-  sourceStatuses: {} as Record<string, 'pending' | 'failed' | 'ready'>,
-  retrySource: jest.fn(),
+  resultType: 'all',
+  results: [] as unknown[],
+  failedSources: [] as string[],
+  retry: jest.fn(),
   noResultsForScope: false,
   activeServerId: 'srv',
   navigation: {},
@@ -102,29 +102,28 @@ describe('SearchResultsBody, empty query', () => {
 });
 
 describe('SearchResultsBody, combined query', () => {
-  it('offers retry beside a failed source while keeping the library rows', async () => {
-    const retrySource = jest.fn();
+  it('offers one retry for partial failure while keeping results', async () => {
+    const retry = jest.fn();
     const view = await renderBody({
       query: 'Lontano', resultScope: 'all', showExternalResults: true,
-      libraryResults: [{ id: 'owned', type: 'song', title: 'Lontano in library' }],
-      externalResultsBySource: new Map([['deezer', []]]),
-      sourceStatuses: { deezer: 'failed' }, retrySource,
+      results: [{ id: 'owned', type: 'song', title: 'Lontano in library' }],
+      failedSources: ['deezer'], retry,
     });
     expect(view.getByText('Lontano in library')).toBeTruthy();
-    expect(view.getByText('search.sourceUnavailable')).toBeTruthy();
-    await fireEvent.press(view.getByText('search.retrySource'));
-    expect(retrySource).toHaveBeenCalledWith('deezer');
+    expect(view.getByText('search.searchError')).toBeTruthy();
+    await fireEvent.press(view.getByText('search.retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps library and provider sections visible together', async () => {
+  it('puts library and catalogue recordings in a single type section', async () => {
     const view = await renderBody({
       query: 'Lontano', resultScope: 'all', showLibraryResults: true, showExternalResults: true,
-      libraryResults: [{ id: 'owned', type: 'song', title: 'Lontano in library' }],
-      externalResultsBySource: new Map([['deezer', [{ id: 'external', type: 'song', title: 'Lontano on Deezer' }]]]),
+      results: [{ id: 'owned', type: 'song', title: 'Lontano in library' }, { id: 'external', type: 'song', title: 'Another recording' }],
     });
     expect(view.getByText('Lontano in library')).toBeTruthy();
-    expect(view.getByText('Lontano on Deezer')).toBeTruthy();
-    expect(view.getByText('deezer')).toBeTruthy();
+    expect(view.getByText('Another recording')).toBeTruthy();
+    expect(view.getAllByText('search.resultTypes.song')).toHaveLength(1);
+    expect(view.queryByText('deezer')).toBeNull();
   });
 });
 
@@ -139,7 +138,7 @@ describe('SearchResultsBody, with a query', () => {
     const view = await renderBody({
       query: 'ugress',
       isSearching: true,
-      libraryResults: [{ id: '1', type: 'album', title: 'Resound' }],
+      results: [{ id: '1', type: 'album', title: 'Resound' }],
     });
     expect(view.getByText('Resound')).toBeTruthy();
   });

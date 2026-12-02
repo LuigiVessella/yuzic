@@ -1,5 +1,5 @@
 import { fontScaleCap, hitSlopFor, motion, spacing, stateLayer, statusColor, typography } from '@/constants/design';
-import React, { memo, useCallback, useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect } from 'react';
 import { useListDensity } from '@/features/theme/useListDensity';
 import { View, StyleSheet } from 'react-native';
 import { Text } from '@/components/Text';
@@ -8,7 +8,7 @@ import Animated, {
   useAnimatedStyle,
   withTiming,
 } from 'react-native-reanimated';
-import { Heart, ArrowDownCircle, Ellipsis, PlayCircle } from 'lucide-react-native';
+import { Heart, ArrowDownCircle, Ellipsis } from 'lucide-react-native';
 
 import type { Song } from '@/domain/entities/Song';
 import type { PlayableCollection } from '@/features/playback/playingTypes';
@@ -24,14 +24,8 @@ import Touchable from '@/components/Touchable';
 import SongOptions from '@/components/options/SongOptions';
 import { useSheetRef } from '@/components/useSheetRef';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
-import { useSourceUse } from '@/features/settings/sources/useSourceUse';
-import { promptSourceUse } from '@/features/settings/sources/sourceUsePrompt';
-import { PREVIEWS_USE } from '@/providers/registry/pageSources';
 
 type SongRowSong = Song;
-
-/** How long a tapped track waits for its clip after previews are turned on. */
-const PREVIEW_WAIT_MS = 10_000;
 
 /**
  * True when `song` came from an external catalog (Deezer/etc) rather than
@@ -54,7 +48,7 @@ type Props = {
   albumTitle?: string;
   /** External-song-only: album context for its options sheet. */
   albumArtist?: string;
-  /** External-song-only: when provided, preview badge is shown and queue actions become available. */
+  /** External-song-only: resolved clip for the explicit preview option. */
   previewUrl?: string;
 };
 
@@ -68,36 +62,11 @@ const ExternalSongRowView: React.FC<{
   const { colors } = useTheme();
   const icons = useIconSize();
   const { t } = useTranslation();
-  const samplesEnabled = useSourceUse(PREVIEWS_USE);
   const density = useListDensity();
-  const hasPreview = !!previewUrl;
   const optionsSheetRef = useSheetRef();
 
-  // Turning previews on from here was for this song, so it plays once its
-  // clip arrives rather than waiting for a second tap. A track the catalogue
-  // has no clip for never gets one; stop waiting instead of playing it much
-  // later, out of nowhere.
-  const [playWhenReady, setPlayWhenReady] = useState(false);
-  useEffect(() => {
-    if (!playWhenReady) return;
-    if (onPress) {
-      setPlayWhenReady(false);
-      onPress();
-      return;
-    }
-    const timer = setTimeout(() => setPlayWhenReady(false), PREVIEW_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [playWhenReady, onPress]);
-
-  const handlePress = useCallback(() => {
-    if (onPress) {
-      onPress();
-    } else if (!samplesEnabled) {
-      // Ask here, beside the song that was tapped, rather than sending
-      // anyone to Settings to find the switch.
-      promptSourceUse(PREVIEWS_USE, { onTurnOn: () => setPlayWhenReady(true) });
-    }
-  }, [onPress, samplesEnabled]);
+  const { playRecording } = usePlayingActions();
+  const handlePress = onPress ?? (() => { void playRecording(song); });
 
   return (
     <>
@@ -112,9 +81,6 @@ const ExternalSongRowView: React.FC<{
         rowStyle={{ paddingVertical: density.trackRowPadding }}
         trailing={
           <View style={styles.rowRight}>
-            {hasPreview && (
-              <PlayCircle size={icons.inline} color={colors.subtext} />
-            )}
             <Touchable
               accessibilityRole="button"
               accessibilityLabel={t('a11y.common.moreOptions')}
@@ -132,7 +98,7 @@ const ExternalSongRowView: React.FC<{
         selectedSong={song}
         albumTitle={albumTitle}
         albumArtist={albumArtist}
-        onPlay={previewUrl ? onPress : undefined}
+        previewUrl={previewUrl}
       />
     </>
   );
@@ -158,7 +124,7 @@ const SongRow: React.FC<Props> = ({
   // features/library/localFirst for the one rule this asks.
   const { preferLocalSong } = useLocalFirst();
   const song = preferLocalSong(browsedSong);
-  const { playSongInCollection } = usePlayingActions();
+  const { playRecording, playSongInCollection } = usePlayingActions();
   const { openSongOptions } = useSongActionSheets();
   const { isTrackDownloaded } = useDownloadState();
   const density = useListDensity();
@@ -196,9 +162,11 @@ const SongRow: React.FC<Props> = ({
       return;
     }
     if (collection && !isExternalSong(song)) {
-      playSongInCollection(song, collection, false);
+      void playSongInCollection(song, collection, false);
+    } else {
+      void playRecording(browsedSong);
     }
-  }, [onPress, collection, song, playSongInCollection]);
+  }, [onPress, collection, song, browsedSong, playRecording, playSongInCollection]);
 
   const openOptions = useCallback(() => {
     if (!isExternalSong(song)) openSongOptions(song);
@@ -225,7 +193,6 @@ const SongRow: React.FC<Props> = ({
         cover={song.cover}
         fallbackCover={song.album.cover}
         onPress={handlePress}
-        disabled={!onPress && !collection}
         showCover={!isAlbumCompact}
         variant="compact"
         rowStyle={isAlbumCompact ? { paddingVertical: density.trackRowPadding } : undefined}

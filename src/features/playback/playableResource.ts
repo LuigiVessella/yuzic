@@ -11,12 +11,16 @@
  * persisted is the song — from which a fresh resource can always be built,
  * because the song still knows its own provenance.
  */
+import type { RecordingReference } from '@/features/playback/recordingReference';
 import type { Song } from '@/domain/entities/Song';
 import { makeLocalId, parseLocalId } from '@/domain/identity/LocalId';
 import type { LocalId } from '@/domain/identity/LocalId';
 
 export interface PlayableResource {
   song: Song;
+  reference?: RecordingReference;
+  /** Original catalogue recording for a fresh Bridge occurrence on repeat. */
+  bridgeReplay?: Song;
   /** Where the player should fetch the audio from, valid for this session. */
   streamUrl: string;
   /** Set when the media is a downloaded local copy rather than a stream. */

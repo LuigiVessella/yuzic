@@ -19,6 +19,11 @@ const SUBSONIC_PASSWORD = 'https://music.example.com/rest/stream.view?u=zack&p=e
 const JELLYFIN = 'https://jf.example.com/Audio/abc123/universal?api_key=8f14e45fceea167a5a36dedd4bea2543&UserId=99';
 
 describe('scrubText', () => {
+  it('redacts bridge session IDs and bearer headers embedded in engine error text', () => {
+    const out = scrubText('https://bridge.example/v1/sessions/session-id/audio local:song:ext:externalStreaming:second-id Authorization: Bearer device-token');
+    expect(out).toBe('https://bridge.example/v1/sessions/<redacted>/audio local:song:ext:externalStreaming:<redacted> Authorization: Bearer <redacted>');
+  });
+
   it('drops a Subsonic token and salt, keeping the endpoint', () => {
     const out = scrubText(SUBSONIC_TOKEN);
 

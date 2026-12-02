@@ -1,6 +1,7 @@
 import { cappedTypography, controlSize, fontScaleCap, hitSlopFor, iconSize, motion, onDark, spacing } from '@/constants/design';
 import { useIconSize } from '@/features/theme/useIconSize';
 import React, { useCallback } from 'react';
+import QueueStatus from './QueueStatus';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Text';
 import { Shuffle, Sparkle, SkipBack, SkipForward, Repeat, Repeat1, Play, Pause, RotateCcw, RotateCw } from 'lucide-react-native';
@@ -157,8 +158,8 @@ function JumpButton({ direction, onPress }: { direction: 'back' | 'forward'; onP
 
 const Controls: React.FC = () => {
   const { t } = useTranslation();
-  const { isPlaying, isBuffering, shuffleMode, repeatMode, currentSong } = usePlayingState();
-  const { pauseSong, resumeSong, skipToNext, skipToPrevious, cycleShuffleMode, toggleRepeat, jumpBy } = usePlayingActions();
+  const { isPlaying, isBuffering, shuffleMode, repeatMode, currentSong, continuationStatus } = usePlayingState();
+  const { pauseSong, resumeSong, skipToNext, skipToPrevious, cycleShuffleMode, toggleRepeat, jumpBy, cancelContinuation } = usePlayingActions();
   const showJumpButtons = useSelector(selectShowJumpButtons);
   // Jump 15s within a live stream has nothing to skip past — a radio station
   // has no internal position. Hide the buttons on that kind rather than let
@@ -179,6 +180,7 @@ const Controls: React.FC = () => {
   const handleJumpForward = useCallback(() => { haptics.tap(); jumpBy(JUMP_SECONDS); }, [jumpBy]);
 
   return (
+    <>
     <View style={styles.container}>
       <ToggleButton
         badge={shuffleMode === 'smart' ? 'sparkle' : shuffleMode === 'shuffle' ? 'dot' : 'none'}
@@ -227,6 +229,8 @@ const Controls: React.FC = () => {
         }
       </ToggleButton>
     </View>
+    <QueueStatus continuation={continuationStatus} onCancel={cancelContinuation} />
+    </>
   );
 };
 

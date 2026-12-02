@@ -2,15 +2,15 @@ import type { CoverSource } from '@/domain/entities/Cover';
 import type { LocalId } from '../identity/LocalId';
 import type { EntityCore } from './EntityCore';
 import type { ArtistRef } from './EntityRef';
+import type { ReleaseType } from './ReleaseType';
+
+export type { ReleaseType } from './ReleaseType';
 
 export function albumArtistLabel(album: Album, unknownArtist: string): string {
   return (album.albumArtists ?? [album.artist])
     .map(({ name }) => name && name !== 'Unknown Artist' ? name : unknownArtist)
     .join(' / ');
 }
-
-/** What an album release is, where the origin says. */
-export type ReleaseType = 'album' | 'single' | 'ep' | 'compilation';
 
 /**
  * One album.

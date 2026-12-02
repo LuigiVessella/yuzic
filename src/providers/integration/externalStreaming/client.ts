@@ -1,16 +1,77 @@
-import { fetchWithTimeout } from '@/providers/http/fetchWithTimeout';
+import { fetchWithTimeout, RequestTimeoutError } from '@/providers/http/fetchWithTimeout';
 
 export interface BridgeConnection {
   url: string;
   token: string;
 }
 
-type TrackRequest = { title: string; artist: string; album?: string; durationMs?: number };
-type BridgeStatus = { status: 'preparing' | 'ready' | 'failed' | 'cancelled'; progress: number | null; errorCode?: string; audioPath?: string };
+export type BridgeListenBrainzMode = 'disabled' | 'direct' | 'server';
+type TrackRequest = {
+  title: string;
+  artist: string;
+  album?: string;
+  durationMs?: number;
+  occurrenceId?: string;
+  activationMode?: 'onAudio' | 'explicit';
+  listenBrainzMode?: BridgeListenBrainzMode;
+};
+
+export type BridgeFieldProvenance = 'musicCatalog' | 'providerCatalog' | 'videoTitle' | 'channel' | 'filenameHeuristic' | 'titleText';
+
+export type BridgeSelectedSource = {
+  selectionId: string;
+  sourceType: string;
+  displayTitle?: string;
+  durationMs?: number;
+  sizeBytes?: number;
+  sourceArtist?: string;
+  sourceTitle?: string;
+  sourceVersion?: string;
+  metadataOrigin?: 'sourceResult' | 'filenameHeuristic';
+  fieldProvenance?: Partial<Record<'title' | 'artist' | 'version', BridgeFieldProvenance>>;
+  identityStatus: 'unverified';
+};
+
+function fieldProvenance(value: unknown): BridgeFieldProvenance | undefined {
+  switch (value) {
+    case 'musicCatalog':
+    case 'providerCatalog':
+    case 'videoTitle':
+    case 'channel':
+    case 'filenameHeuristic':
+    case 'titleText':
+      return value;
+  }
+}
+
+type BridgeReadyAudio = {
+  url: string;
+  active: boolean;
+  retiring?: boolean;
+  selectedSource: BridgeSelectedSource | null;
+};
+
+const HTTP_CODES = new Set([
+  'UPSTREAM_AUTH_FAILED', 'INVALID_REQUEST', 'INVALID_PATH', 'NOT_READY', 'UPSTREAM_AUDIO_FAILED',
+  'OCCURRENCE_CONFLICT', 'SELECTION_MISMATCH', 'ACTIVATION_MODE_MISMATCH', 'NOT_RENEWABLE',
+  'CANCELLED', 'NOT_PLAYING', 'INVALID_PROGRESS', 'UPSTREAM_PLAYBACK_FAILED', 'UPSTREAM_PLAYBACK_UNCERTAIN',
+]);
+const SESSION_FAILURE_CODES = new Set([
+  'NO_MATCH', 'PREVIEW_UNAVAILABLE', 'START_FAILED', 'UPSTREAM_STREAM_FAILED', 'PREPARATION_TIMEOUT',
+  'UPSTREAM_AUTH_FAILED', 'UPSTREAM_ERROR',
+]);
 
 export class BridgeError extends Error {
-  constructor(readonly code: string) {
+  constructor(readonly code: string, readonly status?: number) {
     super(code);
+  }
+
+  get requiresConnectionChange() {
+    return ['UNAUTHORIZED', 'UPSTREAM_AUTH_FAILED', 'INVALID_URL', 'INVALID_TOKEN'].includes(this.code);
+  }
+
+  get retryablePreparation() {
+    return ['NETWORK_ERROR', 'REQUEST_TIMEOUT', 'PREPARATION_TIMEOUT', 'TEMPORARY', 'UPSTREAM_ERROR'].includes(this.code);
   }
 }
 
@@ -36,16 +97,35 @@ export function bridgeConnection(url: string, token: string): BridgeConnection {
 export const bridgeHeaders = ({ token }: BridgeConnection) => ({ Authorization: `Bearer ${token}` });
 
 async function request(connection: BridgeConnection, path: string, init: RequestInit = {}) {
-  const response = await fetchWithTimeout(connection.url + path, {
-    ...init,
-    redirect: 'error',
-    timeoutMs: 10_000,
-    headers: { ...bridgeHeaders(connection), Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
-  });
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(connection.url + path, {
+      ...init, redirect: 'error', timeoutMs: 10_000,
+      headers: { ...bridgeHeaders(connection), Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    });
+  } catch (error) {
+    if (init.signal?.aborted) throw new BridgeError('CANCELLED');
+    throw new BridgeError(RequestTimeoutError && error instanceof RequestTimeoutError ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR');
+  }
   if (!response.ok) {
-    throw new BridgeError(response.status === 401 || response.status === 403 ? 'UNAUTHORIZED' : 'UNAVAILABLE');
+    const { status } = response;
+    if (status === 401 || status === 403) throw new BridgeError('UNAUTHORIZED', status);
+    if (status === 404) throw new BridgeError('NOT_FOUND', status);
+    const body = await response.json?.().catch(() => null);
+    const code = body?.errorCode ?? body?.error;
+    throw new BridgeError(HTTP_CODES.has(code) ? code : status >= 500 ? 'TEMPORARY' : status === 409 ? 'CONFLICT' : 'HTTP_ERROR', status);
   }
   return response;
+}
+
+async function retryOnce<T>(request: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  try {
+    return await request();
+  } catch (error) {
+    if (signal?.aborted || !(error instanceof BridgeError) ||
+      !['NETWORK_ERROR', 'REQUEST_TIMEOUT', 'TEMPORARY'].includes(error.code)) throw error;
+    return request();
+  }
 }
 
 export async function checkBridge(connection: BridgeConnection) {
@@ -59,14 +139,59 @@ function sessionPath(id: string) {
 }
 
 export async function startBridgeTrack(connection: BridgeConnection, track: TrackRequest): Promise<string> {
-  const response = await request(connection, '/v1/sessions', { method: 'POST', body: JSON.stringify(track) });
-  const { sessionId } = await response.json();
+  const body = JSON.stringify(track);
+  const start = () => request(connection, '/v1/sessions', { method: 'POST', body });
+  // Let the response identify the owned session even if the caller has since
+  // cancelled, so the caller can release it. A retry sends identical bytes.
+  const response = await (track.occurrenceId ? retryOnce(start) : start());
+  const { sessionId } = await response.json().catch(() => ({}));
   if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) throw new BridgeError('INVALID_RESPONSE');
   return sessionId;
 }
 
 export async function cancelBridgeTrack(connection: BridgeConnection, id: string) {
-  await request(connection, sessionPath(id), { method: 'DELETE' });
+  try {
+    await retryOnce(() => request(connection, sessionPath(id), { method: 'DELETE' }));
+  } catch (error) {
+    if (!(error instanceof BridgeError && error.code === 'NOT_FOUND')) throw error;
+  }
+}
+
+export async function activateBridgeTrack(connection: BridgeConnection, id: string, selectionId: string, signal?: AbortSignal) {
+  await retryOnce(() => request(connection, `${sessionPath(id)}/activate`, {
+    method: 'POST', body: JSON.stringify({ selectionId }), signal,
+  }), signal);
+}
+
+export async function getBridgeLease(connection: BridgeConnection, id: string, signal?: AbortSignal) {
+  const response = await retryOnce(() => request(connection, `${sessionPath(id)}/lease`, { signal }), signal);
+  const body = await response.json().catch(() => null);
+  const remaining = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  if (!remaining(body?.idleRemainingMs) || (body.preparationRemainingMs !== null && !remaining(body.preparationRemainingMs)) ||
+    !remaining(body.audioInFlight)) throw new BridgeError('INVALID_RESPONSE');
+  return body as { idleRemainingMs: number; preparationRemainingMs: number | null; audioInFlight: number };
+}
+
+export async function renewBridgeLease(connection: BridgeConnection, id: string, signal?: AbortSignal) {
+  await retryOnce(() => request(connection, `${sessionPath(id)}/lease`, { method: 'POST', signal }), signal);
+}
+
+type BridgePlaybackProgress = { listenedMs: number; durationMs: number; listenBrainzMode?: BridgeListenBrainzMode };
+type BridgePlaybackResult = { listenedMs: number; historyRecorded: boolean; scrobbleEligible: boolean };
+
+export async function reportBridgePlayback(
+  connection: BridgeConnection, id: string, progress: BridgePlaybackProgress,
+): Promise<BridgePlaybackResult> {
+  const response = await request(connection, `${sessionPath(id)}/playback`, {
+    method: 'POST',
+    body: JSON.stringify(progress),
+  });
+  const body = await response.json().catch(() => null);
+  if (!Number.isSafeInteger(body?.listenedMs) || body.listenedMs < 0 ||
+    typeof body.historyRecorded !== 'boolean' || typeof body.scrobbleEligible !== 'boolean') {
+    throw new BridgeError('INVALID_RESPONSE');
+  }
+  return body;
 }
 
 function waitForStatus(signal: AbortSignal): Promise<void> {
@@ -89,15 +214,42 @@ function waitForStatus(signal: AbortSignal): Promise<void> {
 
 export async function waitForBridgeAudio(
   connection: BridgeConnection, id: string, signal: AbortSignal, onProgress: (progress: number | null) => void,
-): Promise<string> {
+): Promise<BridgeReadyAudio> {
   const deadline = Date.now() + 95_000;
   const path = sessionPath(id);
   do {
-    const response = await request(connection, path, { signal });
-    const data: BridgeStatus = await response.json();
+    const response = await retryOnce(() => request(connection, path, { signal }), signal);
+    const data = await response.json().catch(() => null);
     if (signal.aborted) throw new BridgeError('CANCELLED');
-    if (data.status === 'ready' && data.audioPath === `${path}/audio`) return connection.url + data.audioPath;
-    if (data.status === 'failed') throw new BridgeError(data.errorCode ?? 'UNAVAILABLE');
+    if (!data || (data.sessionId !== undefined && data.sessionId !== id)) throw new BridgeError('INVALID_RESPONSE');
+    if (data.status === 'ready' && data.audioPath === `${path}/audio`) {
+      const source = data.selectedSource;
+      if (source != null && (source.identityStatus !== 'unverified' ||
+        typeof source.selectionId !== 'string' || !source.selectionId ||
+        typeof source.sourceType !== 'string')) throw new BridgeError('INVALID_RESPONSE');
+      const selectedSource = source == null ? null : {
+        selectionId: source.selectionId,
+        sourceType: source.sourceType,
+        displayTitle: typeof source.displayTitle === 'string' ? source.displayTitle : undefined,
+        durationMs: Number.isSafeInteger(source.durationMs) && source.durationMs > 0 ? source.durationMs : undefined,
+        sizeBytes: Number.isSafeInteger(source.sizeBytes) && source.sizeBytes > 0 ? source.sizeBytes : undefined,
+        sourceArtist: typeof source.sourceArtist === 'string' ? source.sourceArtist : undefined,
+        sourceTitle: typeof source.sourceTitle === 'string' ? source.sourceTitle : undefined,
+        sourceVersion: typeof source.sourceVersion === 'string' ? source.sourceVersion : undefined,
+        metadataOrigin: source.metadataOrigin === 'filenameHeuristic' || source.metadataOrigin === 'sourceResult'
+          ? source.metadataOrigin as BridgeSelectedSource['metadataOrigin'] : undefined,
+        ...(source.fieldProvenance && typeof source.fieldProvenance === 'object' && !Array.isArray(source.fieldProvenance)
+          ? { fieldProvenance: {
+            title: fieldProvenance(source.fieldProvenance.title),
+            artist: fieldProvenance(source.fieldProvenance.artist),
+            version: fieldProvenance(source.fieldProvenance.version),
+          } } : {}),
+        identityStatus: 'unverified' as const,
+      };
+      return { url: connection.url + data.audioPath, active: data.active === true,
+        ...(typeof data.retiring === 'boolean' ? { retiring: data.retiring } : {}), selectedSource };
+    }
+    if (data.status === 'failed') throw new BridgeError(SESSION_FAILURE_CODES.has(data.errorCode) ? data.errorCode : 'UNAVAILABLE');
     if (data.status === 'cancelled') throw new BridgeError('CANCELLED');
     if (data.status !== 'preparing') throw new BridgeError('INVALID_RESPONSE');
     const progress = data.progress;

@@ -7,7 +7,6 @@ import { useSelector } from 'react-redux'
 import { useTheme } from '@/features/theme/useTheme'
 import { useTranslation } from 'react-i18next'
 import { selectShowSourceHeaders } from '@/features/settings/appearance/state';
-import { usePreviewPlayer } from '@/features/playback/usePreviewPlayer'
 import TopTrackRow from '@/components/rows/TopTrackRow'
 import type { Song } from '@/domain/entities/Song'
 import { MAX_TRACK_ROWS, ShowMoreTracks, visibleTrackRows } from './trackSection'
@@ -15,28 +14,22 @@ import { ARTIST_CATALOGUE } from '@/providers/registry/artistSources'
 
 type Props = {
   topTracks: Song[]
-  artistId: string
   artistName: string
 }
 
 // The catalogue's chart popularity for this artist — a different claim from
 // MostPlayedSection's personal listening history, so they're separate,
 // separately-labeled sections rather than merged sub-groups.
-export default function PopularTracksSection({ topTracks, artistId, artistName }: Props) {
+export default function PopularTracksSection({ topTracks, artistName }: Props) {
   const { colors } = useTheme()
   const { t } = useTranslation()
   const showSourceHeaders = useSelector(selectShowSourceHeaders)
-  const { toggleInAlbum } = usePreviewPlayer()
   const [showAll, setShowAll] = useState(false)
 
   if (topTracks.length === 0) return null
 
   const allTracks = topTracks.slice(0, MAX_TRACK_ROWS)
   const visible = allTracks.slice(0, visibleTrackRows(allTracks.length, showAll))
-
-  // `streamId` carries a resolved preview URL — see `Song.streamId` and
-  // `usePreviewPlayer`'s `attachPreviewUrl`.
-  const trackQueue = topTracks.filter(s => !!s.streamId)
 
   return (
     <View>
@@ -54,9 +47,6 @@ export default function PopularTracksSection({ topTracks, artistId, artistName }
           song={song}
           index={index}
           artistName={artistName}
-          onPress={song.streamId
-            ? () => toggleInAlbum(song, song.streamId!, trackQueue, artistId, artistName)
-            : undefined}
         />
       ))}
       <ShowMoreTracks total={allTracks.length} expanded={showAll} onToggle={() => setShowAll(v => !v)} />

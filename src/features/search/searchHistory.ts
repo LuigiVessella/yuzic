@@ -47,6 +47,8 @@ export function useSearchHistory(activeServerId: string | undefined) {
       title: result.title,
       subtitle: result.subtext,
       artistName: result.artistName,
+      albumTitle: result.albumTitle,
+      durationSeconds: result.durationSeconds,
       cover: result.cover,
       source: result.source,
       externalSource: result.externalSource,

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { CoverSource } from '@/domain/entities/Cover';
 import {
   coverResolutionContextKey,
-  requestCoverBackup,
+  observeCoverResolution,
   resolveCoverNow,
   subscribeCoverResolution,
   type ResolvedCover,
@@ -21,7 +21,7 @@ export function useResolvedCover(cover: CoverSource): ResolvedCover {
   const contextKey = useSyncExternalStore(subscribeCoverResolution, coverResolutionContextKey);
 
   useEffect(() => {
-    requestCoverBackup(cover);
+    return observeCoverResolution(cover);
   }, [cover, contextKey]);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `token` is what says the answer changed

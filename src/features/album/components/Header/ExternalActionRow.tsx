@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { CloudDownload, Heart, Play } from 'lucide-react-native';
 
 import { DetailActionRow, DetailCircleAction, DetailPlayAction } from '@/components/DetailHeader';
+import { Text } from '@/components/Text';
 import GetReviewSheet from '@/components/options/GetReviewSheet';
 import { useSheetRef } from '@/components/useSheetRef';
-import { iconSize, onDark, onDarkAlpha, statusColor } from '@/constants/design';
+import { iconSize, onDark, onDarkAlpha, statusColor, typography } from '@/constants/design';
 import type { Playlist } from '@/domain/entities/Playlist';
 import type { Song } from '@/domain/entities/Song';
 import { makeLocalId } from '@/domain/identity/LocalId';
@@ -30,12 +31,13 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
   const { colors } = useTheme();
   const icons = useIconSize();
   const canDownload = useAnyAlbumDownloaderConnected();
-  const { playSongInCollection } = usePlayingActions();
+  const { playSongInCollection, playSongs } = usePlayingActions();
   const { album, songs, playability, externalStatus: albumStatus } = model;
   const downloadSheetRef = useSheetRef();
   const { isWanted, toggle: toggleWant } = useWantToggle(album?.localId, 'album', 'artist-page');
 
-  const previewSongs = useMemo(() => playableSongs(songs, playability), [songs, playability]);
+  const previewSongs = useMemo(() => playableSongs(songs, playability).filter(song => song.contentKind === 'preview'), [songs, playability]);
+  const librarySongs = useMemo(() => songs.filter(song => song.provenance.origin === 'server'), [songs]);
 
   // There is no real playlist behind "play the previews we could resolve" —
   // it's a transient queue seed, not a server object — so this builds a
@@ -80,16 +82,30 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
   return (
     <>
       <DetailActionRow>
-        <DetailPlayAction
-          onPress={handleDownload}
-          disabled={albumStatus.kind !== 'none'}
-          accessibilityLabel={t('a11y.detail.downloadToServer')}
-        >
-          <CloudDownload
-            size={iconSize.control}
-            color={!canDownload || albumStatus.kind !== 'none' ? onDarkAlpha.disabled : onDark.text}
-          />
-        </DetailPlayAction>
+        {librarySongs.length > 0 ? (
+          <>
+            <DetailPlayAction
+              onPress={() => { void playSongs(librarySongs, { contextId: album.localId }); }}
+              accessibilityLabel={t('album.playLibraryTracks')}
+            >
+              <Text style={[typography.label, { color: onDark.text }]}>{t('album.playLibraryTracks')}</Text>
+            </DetailPlayAction>
+            <DetailCircleAction onPress={handleDownload} accessibilityLabel={t('a11y.detail.downloadToServer')}>
+              <CloudDownload size={icons.row} color={colors.secondary} />
+            </DetailCircleAction>
+          </>
+        ) : (
+          <DetailPlayAction
+            onPress={handleDownload}
+            disabled={albumStatus.kind !== 'none'}
+            accessibilityLabel={t('a11y.detail.downloadToServer')}
+          >
+            <CloudDownload
+              size={iconSize.control}
+              color={!canDownload || albumStatus.kind !== 'none' ? onDarkAlpha.disabled : onDark.text}
+            />
+          </DetailPlayAction>
+        )}
 
         {previewSongs.length > 0 && (
           <DetailCircleAction onPress={handlePlay} accessibilityLabel={t('a11y.detail.playPreview')}>

@@ -1,10 +1,14 @@
 import { getCreatedForPlaylists } from './getCreatedForPlaylists';
+import { reportRecommendation } from '@/features/diagnostics/recommendations';
+
+jest.mock('@/features/diagnostics/recommendations', () => ({ reportRecommendation: jest.fn() }));
 
 const originalFetch = global.fetch;
 
 afterEach(() => {
   global.fetch = originalFetch;
   jest.restoreAllMocks();
+  jest.clearAllMocks();
 });
 
 function jspfPlaylistStub(sourcePatch: string, title: string, mbid: string) {
@@ -48,6 +52,38 @@ function mockFetchSequence(responses: unknown[]) {
 }
 
 describe('getCreatedForPlaylists', () => {
+  it('uses the dated title only for known creators when the patch is missing', async () => {
+    mockFetchSequence([
+      { playlists: [
+        { playlist: { title: 'Daily Jams for listener, 2026-11-27 Fri', creator: 'troi-bot', identifier: 'daily' } },
+        { playlist: { title: 'Weekly Jams for listener, week of 2026-08-24 Mon', creator: 'listenbrainz', identifier: 'weekly' } },
+        { playlist: { title: 'Weekly Exploration for listener, week of 2026-08-24 Mon', creator: 'listenbrainz', identifier: 'explore' } },
+        { playlist: { title: 'Daily Jams for listener, 2026-11-26 Thu', creator: 'troi-bot', identifier: 'old' } },
+        { playlist: { title: 'Weekly Jams for listener, week of 2026-08-24 Mon', creator: 'unknown', identifier: 'unknown' } },
+        { playlist: { ...jspfPlaylistStub('not-a-jam', 'Weekly Exploration for listener, week of 2026-08-24 Mon', 'other').playlist, creator: 'listenbrainz' } },
+      ] },
+      fullPlaylistResponse([{ title: 'Song A', creator: 'Artist A' }]),
+      fullPlaylistResponse([{ title: 'Song B', creator: 'Artist B' }]),
+      fullPlaylistResponse([{ title: 'Song C', creator: 'Artist C' }]),
+    ]);
+    const result = await getCreatedForPlaylists('listener');
+    expect(result.map(mix => mix.mixType)).toEqual(['daily-jams', 'weekly-jams', 'weekly-exploration']);
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('distinguishes rate limiting from an invalid schema or an empty playlist', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 429 });
+    await expect(getCreatedForPlaylists('listener')).resolves.toEqual([]);
+    expect(reportRecommendation).toHaveBeenCalledWith('listenbrainz', 'jams', 'rate-limit', 429);
+
+    mockFetchSequence([{ playlists: 'changed' }]);
+    await expect(getCreatedForPlaylists('listener')).resolves.toEqual([]);
+    expect(reportRecommendation).toHaveBeenCalledWith('listenbrainz', 'jams', 'invalid-response');
+
+    mockFetchSequence([{ playlists: [jspfPlaylistStub('daily-jams', 'Daily Jams', 'daily')] }, fullPlaylistResponse([])]);
+    await expect(getCreatedForPlaylists('listener')).resolves.toEqual([]);
+    expect(reportRecommendation).toHaveBeenCalledWith('listenbrainz', 'jams', 'no-candidates');
+  });
   it('returns [] without a username — nobody to fetch for', async () => {
     global.fetch = jest.fn() as unknown as typeof fetch;
     const result = await getCreatedForPlaylists(undefined);

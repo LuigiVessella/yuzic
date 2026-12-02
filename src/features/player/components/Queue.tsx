@@ -1,25 +1,34 @@
 import React, { useState, useCallback, memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, Switch } from 'react-native';
+import { useDispatch, useSelector } from 'react-redux';
 import { Text } from '@/components/Text';
 import ReorderableList, { reorderItems, useReorderableDrag } from 'react-native-reorderable-list';
-import { GripVertical, ChevronLeft, Pause, Play, SkipForward } from 'lucide-react-native';
+import { GripVertical, ChevronLeft, Pause, Play, SkipForward, X } from 'lucide-react-native';
 import { usePlayingState, usePlayingActions, usePlayingQueueVersion } from '@/features/playback/PlayingContext';
 import { MediaImage } from '@/components/MediaImage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAlbumsById } from '@/features/album/useAlbumsById';
+import { selectAutoplayEnabled, setAutoplayEnabled } from '@/features/settings/playback/state';
 import type { Song } from '@/domain/entities/Song';
 import Touchable from '@/components/Touchable';
 import { iconSize, onDark, spacing, typography, veil } from '@/constants/design';
 import { useRadius } from '@/features/theme/useRadius';
 import SpinningLoaderCircle from '@/components/SpinningLoaderCircle';
 import { useListDensity } from '@/features/theme/useListDensity';
+import QueueStatus from './QueueStatus';
+
+type QueueRow = { song: Song; occurrenceId?: string; recommended: boolean; pending?: boolean; unavailable?: boolean };
 
 type QueueItemProps = {
   item: Song;
   index: number;
   isCurrent: boolean;
-  onPress: (index: number) => void;
+  recommended: boolean;
+  pendingId?: string;
+  unavailable?: boolean;
+  onRemovePending: (occurrenceId: string) => void;
+  onPress: (index: number, pendingId?: string) => void;
 };
 
 function queueItemPropsAreEqual(prev: QueueItemProps, next: QueueItemProps) {
@@ -29,20 +38,26 @@ function queueItemPropsAreEqual(prev: QueueItemProps, next: QueueItemProps) {
     prev.item.artist.name === next.item.artist.name &&
     prev.index === next.index &&
     prev.isCurrent === next.isCurrent &&
+    prev.recommended === next.recommended &&
+    prev.pendingId === next.pendingId &&
+    prev.unavailable === next.unavailable &&
+    prev.onRemovePending === next.onRemovePending &&
     prev.onPress === next.onPress
   );
 }
 
 const QueueItem = memo(
-  ({ item, index, isCurrent, onPress }: QueueItemProps) => {
+  ({ item, index, isCurrent, recommended, pendingId, unavailable, onRemovePending, onPress }: QueueItemProps) => {
+    const { t } = useTranslation();
     const rad = useRadius();
     const density = useListDensity();
     // The drag handle comes from the list rather than being threaded down as a
     // prop, so it stays out of the memo comparison above.
     const drag = useReorderableDrag();
     return (
+    <View style={styles.queueRow}>
     <Touchable
-      onPress={() => onPress(index)}
+      onPress={() => onPress(index, pendingId)}
       onLongPress={drag}
       accessibilityRole="button"
       accessibilityState={{ selected: isCurrent }}
@@ -67,12 +82,20 @@ const QueueItem = memo(
           {item.title}
         </Text>
         <Text style={styles.artist} numberOfLines={1}>
-          {item.artist.name}
+          {recommended ? t('playing.queue.recommendedByAutoplay', { artist: item.artist.name }) : item.artist.name}
         </Text>
+        {unavailable && <Text style={styles.artist} accessibilityLiveRegion="polite">{t('playing.queue.trackUnavailable')}</Text>}
       </View>
 
       <GripVertical color={onDark.mutedText} />
     </Touchable>
+    {pendingId && (
+      <Touchable accessibilityRole="button" accessibilityLabel={t('playing.queue.removeRecommendation')}
+        style={styles.removeRecommendation} onPress={() => onRemovePending(pendingId)}>
+        <X size={iconSize.control} color={onDark.mutedText} />
+      </Touchable>
+    )}
+    </View>
     );
   },
   queueItemPropsAreEqual
@@ -86,46 +109,71 @@ const Queue: React.FC<{ onBack: () => void; width: number }> = ({
 }) => {
   const { t } = useTranslation();
   const rad = useRadius();
-  const { currentSong, currentIndex, isPlaying, isBuffering } = usePlayingState();
-  const { getQueue, skipTo, moveTrack, pauseSong, resumeSong, skipToNext } = usePlayingActions();
+  const { currentSong, currentIndex, isPlaying, isBuffering, discoveryStatus, continuationStatus } = usePlayingState();
+  const dispatch = useDispatch();
+  const autoplay = useSelector(selectAutoplayEnabled);
+  const { getQueue, getQueueReferences, getPendingQueue, removePending, skipTo, moveTrack, pauseSong, resumeSong,
+    skipToNext, playPending, cancelContinuation } = usePlayingActions();
   const queueVersion = usePlayingQueueVersion();
 
   const albumsById = useAlbumsById();
   const insets = useSafeAreaInsets();
 
-  const [queue, setQueue] = useState<Song[]>([]);
+  const [queue, setQueue] = useState<QueueRow[]>([]);
 
   useEffect(() => {
-    setQueue(getQueue());
-  }, [getQueue, queueVersion]);
+    const references = getQueueReferences();
+    const ready = getQueue().map((song, index) => ({
+      song,
+      occurrenceId: references[index]?.occurrenceId,
+      recommended: references[index]?.context === 'autoplay',
+    }));
+    const pending = getPendingQueue().map(({ song, reference }) => ({
+      song, occurrenceId: reference.occurrenceId, recommended: true, pending: true,
+      unavailable: reference.state === 'unavailable',
+    }));
+    setQueue([...ready, ...pending]);
+  }, [getQueue, getQueueReferences, getPendingQueue, queueVersion]);
 
   const currentAlbum = currentSong?.album.nativeId ? albumsById.get(currentSong.album.nativeId) : undefined;
+  const firstRecommended = queue.findIndex((item, index) => index > currentIndex && item.recommended);
+  const atTail = currentIndex >= 0 && currentIndex === queue.length - 1;
 
   const handleSongClick = useCallback(
-    (index: number) => {
-      skipTo(index);
+    (index: number, pendingId?: string) => {
+      if (pendingId) playPending(pendingId);
+      else void skipTo(index);
     },
-    [skipTo]
+    [playPending, skipTo]
   );
 
   const handleReorder = useCallback(
     ({ from, to }: { from: number; to: number }) => {
+      if (Boolean(queue[from]?.pending) !== Boolean(queue[to]?.pending)) return;
       setQueue(current => reorderItems(current, from, to));
       moveTrack(from, to);
     },
-    [moveTrack]
+    [moveTrack, queue]
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: Song; index: number }) => (
-      <QueueItem
-        item={item}
-        index={index}
-        isCurrent={index === currentIndex}
-        onPress={handleSongClick}
-      />
+    ({ item, index }: { item: QueueRow; index: number }) => (
+      <View>
+        {index === firstRecommended && <Text style={styles.subLabel}>{t('playing.queue.recommendedNext')}</Text>}
+        {index === currentIndex + 1 && !item.recommended && <Text style={styles.subLabel}>{t('playing.queue.yourQueue')}</Text>}
+        <QueueItem
+          item={item.song}
+          recommended={item.recommended}
+          pendingId={item.pending ? item.occurrenceId : undefined}
+          unavailable={item.unavailable && continuationStatus?.occurrenceId !== item.occurrenceId}
+          onRemovePending={removePending}
+          index={index}
+          isCurrent={index === currentIndex}
+          onPress={handleSongClick}
+        />
+      </View>
     ),
-    [currentIndex, handleSongClick]
+    [continuationStatus?.occurrenceId, currentIndex, firstRecommended, handleSongClick, removePending, t]
   );
 
   return (
@@ -152,16 +200,11 @@ const Queue: React.FC<{ onBack: () => void; width: number }> = ({
         )}
 
         <View style={styles.headerTextContainer}>
-          <Text
-            style={styles.nowPlayingTitle}
-            numberOfLines={1}
-          >
+          {currentSong && <Text style={styles.nowPlayingArtist}>{t('playing.queue.nowPlaying')}</Text>}
+          <Text style={styles.nowPlayingTitle} numberOfLines={1}>
             {currentSong?.title}
           </Text>
-          <Text
-            style={styles.nowPlayingArtist}
-            numberOfLines={1}
-          >
+          <Text style={styles.nowPlayingArtist} numberOfLines={1}>
             {currentSong?.artist.name}
           </Text>
         </View>
@@ -192,17 +235,26 @@ const Queue: React.FC<{ onBack: () => void; width: number }> = ({
         </View>
       </View>
 
-      <Text style={styles.sectionLabel}>{t('playing.queue.title')}</Text>
+      <View style={styles.queueHeading}>
+        <Text style={styles.sectionLabel}>{t('playing.queue.title')}</Text>
+        <View style={styles.autoplayControl}>
+          <Text style={styles.artist}>{t('settings.player.autoplay')}</Text>
+          <Switch accessibilityLabel={t('settings.player.autoplay')} value={autoplay}
+            onValueChange={enabled => { dispatch(setAutoplayEnabled(enabled)); }} />
+        </View>
+      </View>
       <Text style={styles.subLabel}>
         {currentAlbum
           ? t('playing.queue.playingFromAlbum', { album: currentAlbum.title })
           : t('playing.queue.playingFromQueue')}
       </Text>
+      <QueueStatus discovery={atTail && !autoplay ? 'autoplay-disabled' : atTail ? discoveryStatus : undefined}
+        continuation={continuationStatus} onCancel={cancelContinuation} />
 
       {/* List */}
       <ReorderableList
         data={queue}
-        keyExtractor={(item, index) => `${item.localId}:${index}`}
+        keyExtractor={(item, index) => item.occurrenceId ?? `${item.song.localId}:${index}`}
         onReorder={handleReorder}
         renderItem={renderItem}
         showsVerticalScrollIndicator={false}
@@ -269,6 +321,20 @@ const styles = StyleSheet.create({
     color: onDark.subtext,
   },
 
+  queueHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+
+  autoplayControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xxs,
+  },
+
   sectionLabel: {
     ...typography.navigationTitle,
     color: onDark.text,
@@ -285,9 +351,19 @@ const styles = StyleSheet.create({
   // the queue is a whole record's worth of track rows and was the one primary
   // list in the app that held still when the setting changed.
   queueItem: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.md,
+  },
+
+  queueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  removeRecommendation: {
+    padding: spacing.sm,
   },
 
   activeQueueItem: {

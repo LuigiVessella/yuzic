@@ -96,7 +96,10 @@ function scrubUrl(url: string): string {
 
 /** Replaces every URL inside a string, leaving the rest of the text intact. */
 export function scrubText(text: string): string {
-  return text.replace(URL_PATTERN, scrubUrl);
+  return text
+    .replace(URL_PATTERN, scrubUrl)
+    .replace(/(\/v1\/sessions\/|local:song:ext:externalStreaming:)[a-z0-9_-]+/gi, `$1${REDACTED}`)
+    .replace(/\bBearer\s+[a-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`);
 }
 
 function scrubValue(key: string, value: Fields[string]): Fields[string] {

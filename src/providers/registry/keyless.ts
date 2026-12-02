@@ -12,6 +12,7 @@
  * invent. See the note at the top of `contracts/Capabilities.ts`.
  */
 import type { Provider } from '../contracts/Provider';
+import type { ExternalIds } from '@/domain/identity/ExternalIds';
 import { deezerProvider } from './deezer';
 import { musicbrainzProvider } from './musicbrainz';
 import { lastfmProvider } from './lastfm';
@@ -21,3 +22,15 @@ export const KEYLESS_INTEGRATIONS: readonly Provider[] = [
   musicbrainzProvider,
   lastfmProvider,
 ];
+
+/** Short-lived discovery cache covers MusicBrainz core identity metadata. */
+export const mayCacheSearchMetadata = (providerId: string): boolean => providerId === musicbrainzProvider.id;
+
+/** Older search-history entries can reconstruct the id in their known catalogue namespace. */
+export function searchRecordingIds(providerId?: string, id?: string, externalIds?: ExternalIds): ExternalIds {
+  return {
+    mbid: externalIds?.mbid,
+    isrc: externalIds?.isrc,
+    deezerId: externalIds?.deezerId ?? (providerId === deezerProvider.id ? id : undefined),
+  };
+}

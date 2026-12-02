@@ -55,10 +55,14 @@ jest.mock('@/features/playlist/generateSimilarPlaylist', () => ({
   useCanGeneratePlaylist: () => false,
 }));
 jest.mock('@/providers/registry/useApi', () => ({ useApi: () => ({ shares: undefined }) }));
+const mockPlayRecording = jest.fn();
+const mockPreviewPlay = jest.fn();
+const mockBeginPlaybackIntent = jest.fn();
 jest.mock('@/features/playback/PlayingContext', () => ({
   usePlayingState: () => ({ currentSong: null }),
   usePlayingActions: () => ({
     addToQueue: jest.fn(), playNext: jest.fn(), playSimilar: jest.fn(),
+    playRecording: mockPlayRecording, playSong: mockPreviewPlay, beginPlaybackIntent: mockBeginPlaybackIntent,
     playSongInCollection: jest.fn(), addCollectionToQueue: jest.fn(), shuffleCollectionToQueue: jest.fn(), getQueue: () => [],
   }),
   usePlaying: () => ({
@@ -183,7 +187,22 @@ describe('useEntityActions', () => {
     const { result } = await renderHook(() => useSongExternalActions(externalSong, {
       albumTitle: 'Album', albumArtist: 'Artist', close, openAlbumGet: jest.fn(), openTrackGet: jest.fn(),
     }));
-    expect(result.current.actions.map(a => a.id)).toEqual(['want', 'goToAlbum', 'goToArtist']);
+    expect(result.current.actions.map(a => a.id)).toEqual(['play', 'want', 'goToAlbum', 'goToArtist']);
+  });
+
+  it('dispatches full Play and explicit preview as distinct commands', async () => {
+    const clip = 'https://example.com/clip';
+    const { result } = await renderHook(() => useSongExternalActions(externalSong, {
+      albumTitle: 'Album', albumArtist: 'Artist', previewUrl: clip,
+      close, openAlbumGet: jest.fn(), openTrackGet: jest.fn(),
+    }));
+    const action = (id: string) => result.current.actions.find(item => item.id === id);
+    await act(async () => { action('play')!.onPress(); });
+    expect(mockPlayRecording).toHaveBeenCalledWith(externalSong);
+    expect(mockPreviewPlay).not.toHaveBeenCalled();
+    await act(async () => { action('preview')!.onPress(); });
+    expect(mockBeginPlaybackIntent).toHaveBeenCalled();
+    expect(mockPreviewPlay).toHaveBeenCalledWith(expect.objectContaining({ contentKind: 'preview', streamId: clip }), undefined);
   });
 
   it('useAlbumLibraryActions resolves the library album action set', async () => {

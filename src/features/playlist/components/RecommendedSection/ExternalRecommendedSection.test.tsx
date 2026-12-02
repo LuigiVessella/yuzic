@@ -8,10 +8,12 @@ import { ExternalRecommendedSection } from './ExternalRecommendedSection';
 const mockFetchAlbum = jest.fn();
 const mockReview = jest.fn((_props: { album: Album; track?: { title: string; artist: string } }) => null);
 let mockHasTrackDownloader = true;
+const provenance = { origin: 'integration', providerId: 'deezer' } as const;
 const mockSongs = [
-  { localId: 'song-1', title: 'Selected song', artist: { name: 'Artist A' }, album: { nativeId: 'album-1' } },
-  { localId: 'song-2', title: 'Another song', artist: { name: 'Artist B' }, album: { nativeId: 'album-1' } },
+  { localId: 'song-1', provenance, externalIds: {}, title: 'Selected song', artist: { name: 'Artist A' }, album: { nativeId: 'album-1' } },
+  { localId: 'song-2', provenance, externalIds: {}, title: 'Another song', artist: { name: 'Artist B' }, album: { nativeId: 'album-1' } },
 ] as Song[];
+const playlistSongs = [{ ...mockSongs[0], localId: 'seed', title: 'Seed' }] as Song[];
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-redux', () => ({ useSelector: () => true }));
@@ -46,7 +48,7 @@ beforeEach(() => {
 });
 
 it('reviews the selected recommendation as one track, even when two songs share an album', async () => {
-  const view = await render(<ExternalRecommendedSection playlist={{ localId: 'favourites' } as Playlist} songs={mockSongs} onRefreshExternal={jest.fn()} />);
+  const view = await render(<ExternalRecommendedSection playlist={{ localId: 'favourites' } as Playlist} songs={playlistSongs} onRefreshExternal={jest.fn()} />);
   await act(async () => { await fireEvent.press(view.getByText('Selected song')); });
   await waitFor(() => expect(mockReview).toHaveBeenLastCalledWith(expect.objectContaining({
     track: { title: 'Selected song', artist: 'Artist A' },
@@ -59,7 +61,7 @@ it('reviews the selected recommendation as one track, even when two songs share 
 
 it('does not offer a track request without a track-capable downloader', async () => {
   mockHasTrackDownloader = false;
-  const view = await render(<ExternalRecommendedSection playlist={{ localId: 'favourites' } as Playlist} songs={mockSongs} onRefreshExternal={jest.fn()} />);
+  const view = await render(<ExternalRecommendedSection playlist={{ localId: 'favourites' } as Playlist} songs={playlistSongs} onRefreshExternal={jest.fn()} />);
   await act(async () => { await fireEvent.press(view.getByText('Selected song')); });
   expect(mockFetchAlbum).not.toHaveBeenCalled();
   expect(mockReview).not.toHaveBeenCalled();

@@ -3,6 +3,7 @@ import { removeServer } from '@/state/redux/slices/serversSlice';
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import type { CoverSource } from '@/domain/entities/Cover';
 import type { ReleaseType } from '@/domain/entities/Album';
+import { musicMatch, type MusicIdentity } from '@/domain/identity/musicIdentity';
 
 type SearchEntityType = 'song' | 'album' | 'artist' | 'playlist';
 
@@ -39,6 +40,9 @@ export interface SearchEntityEntry {
   externalSource?: string;
   externalIds?: SearchHistoryExternalIds;
   releaseType?: ReleaseType;
+  albumTitle?: string;
+  durationSeconds?: number;
+  rowKey?: string;
 }
 
 export type SearchHistoryEntry = SearchQueryEntry | SearchEntityEntry;
@@ -60,7 +64,19 @@ export const MAX_ENTITY_ENTRIES = 12;
 export const searchHistoryEntryKey = (entry: SearchHistoryEntry): string =>
   entry.kind === 'query'
     ? `query:${entry.text.toLowerCase()}`
-    : `entity:${entry.source}:${entry.externalSource ?? ''}:${entry.type}:${entry.id}`;
+    : entry.rowKey ?? `entity:${entry.source}:${entry.externalSource ?? ''}:${entry.type}:${entry.id}`;
+
+const identity = (entry: SearchEntityEntry): MusicIdentity => ({
+  key: searchHistoryEntryKey(entry),
+  kind: entry.type,
+  origin: entry.externalSource ?? entry.source,
+  ids: entry.externalIds,
+  title: entry.title,
+  artist: entry.artistName ?? (entry.type === 'song' ? entry.subtitle : undefined),
+  album: entry.albumTitle,
+  durationSeconds: entry.durationSeconds,
+  releaseType: entry.releaseType,
+});
 
 const ENTITY_TYPES: SearchEntityType[] = ['song', 'album', 'artist', 'playlist'];
 
@@ -110,6 +126,17 @@ const capPerKind = (entries: SearchHistoryEntry[]): SearchHistoryEntry[] => {
 
 const prepend = (existing: SearchHistoryEntry[], entry: SearchHistoryEntry): SearchHistoryEntry[] => {
   const key = searchHistoryEntryKey(entry);
+  if (entry.kind === 'entity') {
+    const candidates = existing.filter((row): row is SearchEntityEntry =>
+      row.kind === 'entity' && Boolean(musicMatch(identity(row), identity(entry))));
+    const match = candidates.find(row => searchHistoryEntryKey(row) === key) ??
+      (candidates.length === 1 ? candidates[0] : undefined);
+    if (match) {
+      const preferred = match.source === 'local' && entry.source !== 'local' ? match : entry;
+      const merged = { ...preferred, rowKey: searchHistoryEntryKey(match), externalIds: { ...match.externalIds, ...entry.externalIds } };
+      return capPerKind([merged, ...existing.filter(row => row !== match)]);
+    }
+  }
   return capPerKind([entry, ...existing.filter(e => searchHistoryEntryKey(e) !== key)]);
 };
 

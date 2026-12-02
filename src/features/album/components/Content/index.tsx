@@ -16,11 +16,9 @@ import { useTheme } from '@/features/theme/useTheme';
 import { useStarredSongs } from '@/features/library/useStarredSongs';
 import { useSelector } from 'react-redux';
 import { selectAlbumPlayCount } from '@/state/redux/selectors/statsSelectors';
-import { usePreviewPlayer } from '@/features/playback/usePreviewPlayer';
 import AlbumRecommendedSection from '../AlbumRecommendedSection';
 import SimilarAlbumsSection from '../SimilarAlbumsSection';
 import type { AlbumScreenModel } from '@/features/album/useAlbumScreenModel';
-import { playableSongs } from '@/features/album/trackPlayability';
 import {
   ALBUM_DISC_HEADER_HEIGHT,
 } from '@/features/album/constants';
@@ -60,7 +58,6 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
   const { colors } = useTheme();
   const rad = useRadius();
   const navigation = useNavigation<any>();
-  const { toggleInAlbum } = usePreviewPlayer();
   const { songs: starredSongs } = useStarredSongs();
   const albumPlayCount = useSelector(selectAlbumPlayCount(model.album?.nativeId ?? ''));
   const { width: screenWidth } = useWindowDimensions();
@@ -69,14 +66,6 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
 
   const { album, songs, songsLoading, playability, isLocal, moreAlbums } = model;
 
-  const previewCollection = useMemo(() => playableSongs(songs, playability), [songs, playability]);
-
-  const handlePreviewPress = useCallback((song: Song) => {
-    if (!album) return;
-    const p = playability.get(song.localId);
-    if (!p || p.kind !== 'preview') return;
-    toggleInAlbum(song, p.streamId, previewCollection, album.nativeId, album.title);
-  }, [album, playability, previewCollection, toggleInAlbum]);
 
   /**
    * How long the record is, under the last track rather than above the
@@ -215,10 +204,9 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
         albumTitle={album?.title}
         albumArtist={album?.artist.name}
         previewUrl={previewUrl}
-        onPress={previewUrl ? () => handlePreviewPress(song) : undefined}
       />
     );
-  }, [colors, starredSongIds, collection, album, t, isLocal, playability, handlePreviewPress]);
+  }, [colors, starredSongIds, collection, album, t, isLocal, playability]);
 
   return (
     <DetailScreen bar={<AlbumHeaderBar model={model} />}>

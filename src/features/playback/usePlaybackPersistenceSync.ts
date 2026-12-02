@@ -183,7 +183,7 @@ export function usePlaybackPersistenceSync({
       lastTickPosition.current = position;
 
       reportPlaybackProgress(resource.song, Math.floor(position * 1000), !isPlaying);
-      persistence.current.persistPosition(position);
+      if (resource.song.contentKind !== 'externalStream' && resource.song.contentKind !== 'preview') persistence.current.persistPosition(position);
       writeCheckpoint(resource.song, position);
     }, HEARTBEAT_MS);
     return () => clearInterval(interval);
@@ -194,18 +194,20 @@ export function usePlaybackPersistenceSync({
     session.setIsPlaying(isPlaying);
     // Saved immediately on pause, so a kill while paused resumes exactly
     // where it stopped rather than up to a heartbeat earlier.
-    if (!isPlaying && session.currentResource()) {
+    const resource = session.currentResource();
+    if (!isPlaying && resource && resource.song.contentKind !== 'externalStream' && resource.song.contentKind !== 'preview') {
       persistence.current.persistPosition(getBackend().getProgress().position, { force: true });
     }
   }, [isPlaying, persistence, session]);
 
-  useEffect(() => { persistence.current.persistRepeatMode(snapshot.repeatMode); }, [persistence, snapshot.repeatMode]);
-  useEffect(() => { persistence.current.persistShuffleMode(snapshot.shuffleMode); }, [persistence, snapshot.shuffleMode]);
+  const external = snapshot.currentSong?.contentKind === 'externalStream' || snapshot.currentSong?.contentKind === 'preview';
+  useEffect(() => { if (!external) persistence.current.persistRepeatMode(snapshot.repeatMode); }, [external, persistence, snapshot.repeatMode]);
+  useEffect(() => { if (!external) persistence.current.persistShuffleMode(snapshot.shuffleMode); }, [external, persistence, snapshot.shuffleMode]);
 
   // Every queue edit bumps the version, so persisting here covers all of them
   // without each edit having to remember to.
   useEffect(() => {
-    if (snapshot.queueVersion === 0) return;
+    if (external || snapshot.queueVersion === 0) return;
     persistence.current.persistQueue({
       queue: session.queue(),
       segments: session.segments(),
@@ -213,5 +215,5 @@ export function usePlaybackPersistenceSync({
       repeatMode: session.repeatMode(),
       shuffleMode: session.shuffleMode(),
     });
-  }, [persistence, session, snapshot.queueVersion]);
+  }, [external, persistence, session, snapshot.queueVersion]);
 }

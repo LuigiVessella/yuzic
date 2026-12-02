@@ -36,6 +36,8 @@ export interface PlayerBackend {
 
   // Queue
   setMediaItems(items: MediaItem[], startIndex?: number): void;
+  /** Wait for already dispatched queue and transport commands to settle. */
+  whenTransportSettles?(): Promise<void>;
   addMediaItems(items: MediaItem[]): void;
   insertMediaItem(index: number, item: MediaItem): void;
   removeMediaItem(index: number): void;
@@ -191,6 +193,7 @@ export type BackendEvent =
   | {
       type: 'stateChange';
       buffering: boolean;
+      nativeStatus?: 'idle' | 'paused';
       /**
        * The engine's `playing` state: the source opened and audio is going
        * out, not merely that play was asked for. A stream that cannot open
@@ -204,6 +207,11 @@ export type BackendEvent =
       playing: boolean;
     }
   | { type: 'trackChange'; index: number }
+  | { type: 'queueEnded'; mediaId: string }
+  | { type: 'positionSample'; mediaId: string; positionSeconds: number; durationSeconds: number; playing: boolean }
+  /** Bridge playback clock input, identified by the engine's track event. */
+  | { type: 'bridgePlaybackSample'; mediaId: string; playing: boolean; durationSeconds: number; closesStretch?: boolean;
+    listenedMs?: number; retired?: boolean }
   /**
    * The engine's queue changed, and the backend has already re-read it — so a
    * listener's next `getQueue()` is the engine's answer, not a prediction.

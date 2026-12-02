@@ -45,6 +45,8 @@ export interface MediaItem {
    * starts. Set from `contentKind` in `buildTrackItem`, and only when true.
    */
   continuous?: boolean;
+  /** Bypass native disk caching and resumption for session-bound audio. */
+  ephemeral?: boolean;
   /**
    * Set when the URL has no file extension to identify the format by. Bare
    * stream endpoints are the case that needs it.

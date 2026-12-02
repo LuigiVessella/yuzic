@@ -1,4 +1,5 @@
 import type { ExternalIds } from '../identity/ExternalIds';
+import type { ReleaseType } from './ReleaseType';
 import { leadArtistName, normalizeName } from '../identity/matching';
 
 /**
@@ -12,6 +13,7 @@ import { leadArtistName, normalizeName } from '../identity/matching';
  */
 export type CoverSubject =
   | { kind: 'artist'; name: string; mbid?: string }
+  | { kind: 'recording'; mbid: string; artistName: string; albumTitle?: string }
   /**
    * A radio station. Named by its stream URL first and its name second,
    * which is the order a station directory can actually match on: the URL is
@@ -28,6 +30,11 @@ export type CoverSubject =
       artistName: string;
       mbid?: string;
       mbidType?: 'release' | 'release-group';
+      exact?: true;
+      archiveFront?: true;
+      year?: number;
+      releaseType?: ReleaseType;
+      deezerFallback?: true;
     };
 
 export type CoverSource =
@@ -125,6 +132,10 @@ export function coverSubjectKey(subject: CoverSubject): string {
   if (subject.kind === 'artist') {
     return subject.mbid ? `artist:mbid:${subject.mbid}` : `artist:name:${normalizeName(subject.name)}`;
   }
+  if (subject.kind === 'recording') {
+    return `recording:mbid:${subject.mbid}:${normalizeName(subject.albumTitle ?? '')}`;
+  }
+  if (subject.exact) return `album:exact:${subject.mbidType}:${subject.mbid}`;
   return subject.mbid
     ? `album:mbid:${subject.mbid}`
     : `album:name:${normalizeName(subject.artistName)}:${normalizeName(subject.title)}`;

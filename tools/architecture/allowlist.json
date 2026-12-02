@@ -1,6 +1,11 @@
 {
   "file-shape": [
     "src/features/playback/autoplayCoordinator.ts",
+    "src/features/player/createEngineBackend.ts",
     "src/features/sources/registry.ts"
+  ],
+  "test-only-exports": [
+    "src/features/playback/queueProviders.ts resolveQueueFillProvider",
+    "src/providers/integration/deezer/mapSong.ts mapPreviewTrack"
   ]
 }

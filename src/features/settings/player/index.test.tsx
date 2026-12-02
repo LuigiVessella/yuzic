@@ -86,16 +86,8 @@ async function renderScreen(store: ReturnType<typeof makeStore>) {
 
 type View = Awaited<ReturnType<typeof renderScreen>>;
 
-/**
- * The switch beside a toggle row. Autoplay and long-track resume are one
- * group rendered in declaration order, and the Opus switch, when the adapter
- * offers it, precedes them — so the pair is the last two on the screen.
- */
-function switchFor(view: View, label: 'settings.player.autoplay' | 'settings.player.resumeLongTracks') {
-  const switches = view.getAllByRole('switch');
-  const index = ['settings.player.autoplay', 'settings.player.resumeLongTracks'].indexOf(label);
-  expect(view.getByText(label)).toBeTruthy();
-  return switches[switches.length - 2 + index];
+function switchFor(view: View, label: string) {
+  return view.getByRole('switch', { name: label });
 }
 
 describe('PlayerSettings', () => {
@@ -128,6 +120,15 @@ describe('PlayerSettings', () => {
     fireEvent(switchFor(view, 'settings.player.resumeLongTracks'), 'valueChange', false);
 
     expect(store.getState().settingsPlayback.resumeLongTracksEnabled).toBe(false);
+  });
+
+  it('keeps external autoplay off by default and updates the experimental switch separately', async () => {
+    const store = makeStore();
+    expect(store.getState().settingsPlayback.externalAutoplayEnabled).toBe(false);
+    const view = await renderScreen(store);
+    fireEvent(switchFor(view, 'settings.player.externalAutoplay'), 'valueChange', true);
+    expect(store.getState().settingsPlayback.externalAutoplayEnabled).toBe(true);
+    expect(store.getState().settingsPlayback.autoplayEnabled).toBe(true);
   });
 
   // It rendered for every provider while only Navidrome reported a gain, so

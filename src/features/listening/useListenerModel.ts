@@ -22,7 +22,7 @@ import {
  * returning null and making every call site check — is how half of them end up
  * not checking.
  */
-export function useListenerModel(): ListenerModel {
+export function useListenerModel(scope: 'all' | 'active-server' = 'all'): ListenerModel {
   const events = useSelector((state: RootState) => state.listening.events);
   const track = useSelector((state: RootState) => state.listening.totals);
   const album = useSelector((state: RootState) => state.listening.albums);
@@ -32,10 +32,13 @@ export function useListenerModel(): ListenerModel {
 
   return useMemo(() => {
     if (!activeServer?.id) return UNINFORMED_MODEL;
+    const scoped = scope === 'active-server'
+      ? events.filter(event => event.track.startsWith(`${activeServer.id}:`))
+      : events;
     return buildListenerModel({
-      events,
+      events: scoped,
       rollups: { track, album, artist, playlist },
       now: Date.now(),
     });
-  }, [events, track, album, artist, playlist, activeServer?.id]);
+  }, [events, track, album, artist, playlist, activeServer?.id, scope]);
 }

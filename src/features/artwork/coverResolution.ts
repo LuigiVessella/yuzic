@@ -24,7 +24,7 @@
  */
 import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
-import { coverSubjectKey, type CoverSource, type CoverSubject } from '@/domain/entities/Cover';
+import { artistCoverSubject, coverSubjectKey, type CoverSource, type CoverSubject } from '@/domain/entities/Cover';
 import { matchAlbumToLibrary, matchArtistToLibrary } from '@/features/library/matchToLibrary';
 import { coverBackupFor } from '@/providers/registry/coverBackups';
 import type { SourceId } from '@/providers/registry/sources';
@@ -62,6 +62,7 @@ const MISS_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const HIT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** A source that could not be reached is left alone this long before retrying. */
 const FAILURE_BACKOFF_MS = 5 * 60 * 1000;
+const MAX_AUTOMATIC_RETRIES_PER_WATCH = 1;
 
 let context: ResolutionContext = { artists: [], albums: [], backups: [], online: false };
 const listeners = new Set<() => void>();
@@ -69,8 +70,58 @@ const remembered = new Map<string, Remembered | null>();
 const libraryCopies = new Map<string, CoverSource | null>();
 const failures = new Map<string, number>();
 const inFlight = new Set<string>();
+const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const watched = new Map<string, { cover: CoverSource; count: number; retries: number }>();
 
 const notify = () => listeners.forEach(listener => listener());
+
+function subjectKeyOf(cover: CoverSource): string | null {
+  return cover.kind === 'none' && cover.subject ? coverSubjectKey(cover.subject) : null;
+}
+
+function clearRetry(subjectKey: string): void {
+  const timer = retryTimers.get(subjectKey);
+  if (timer !== undefined) clearTimeout(timer);
+  retryTimers.delete(subjectKey);
+}
+
+function retryDelay(subjectKey: string): number | null {
+  const observer = watched.get(subjectKey);
+  const subject = observer?.cover.kind === 'none' ? observer.cover.subject : undefined;
+  if (!observer || observer.count === 0 || observer.retries >= MAX_AUTOMATIC_RETRIES_PER_WATCH ||
+    !context.online || resolveCoverNow(observer.cover).from !== 'own' || !subject) return null;
+
+  const retryAt = context.backups
+    .filter(source => coverBackupFor(source)?.handles(subject))
+    .map(source => failures.get(storageKey(source, subjectKey)))
+    .filter((failedAt): failedAt is number => failedAt !== undefined)
+    .map(failedAt => failedAt + FAILURE_BACKOFF_MS);
+
+  return retryAt.length ? Math.max(0, Math.min(...retryAt) - Date.now()) : null;
+}
+
+function scheduleRetry(subjectKey: string): void {
+  if (retryTimers.has(subjectKey)) return;
+  const delay = retryDelay(subjectKey);
+  if (delay === null) return;
+
+  const timer = setTimeout(() => {
+    retryTimers.delete(subjectKey);
+    const observer = watched.get(subjectKey);
+    if (!observer || observer.count === 0 || !context.online ||
+      observer.retries >= MAX_AUTOMATIC_RETRIES_PER_WATCH) return;
+    observer.retries += 1;
+    requestCoverBackup(observer.cover);
+  }, delay);
+  retryTimers.set(subjectKey, timer);
+}
+
+function reconcileRetries(): void {
+  for (const subjectKey of retryTimers.keys()) {
+    if (retryDelay(subjectKey) === null) clearRetry(subjectKey);
+  }
+  for (const subjectKey of watched.keys()) scheduleRetry(subjectKey);
+}
 
 export function subscribeCoverResolution(listener: () => void): () => void {
   listeners.add(listener);
@@ -95,6 +146,7 @@ export function setCoverResolutionContext(next: Partial<ResolutionContext>): voi
   if (!changed) return;
   if (libraryChanged) libraryCopies.clear();
   context = merged;
+  reconcileRetries();
   notify();
 }
 
@@ -143,7 +195,7 @@ function libraryCopy(subject: CoverSubject, subjectKey: string): CoverSource | n
   if (known !== undefined) return known;
 
   let copy: CoverSource | null = null;
-  if (subject.kind === 'station') {
+  if (subject.kind === 'station' || subject.kind === 'recording') {
     // A library holds music, not stations — there is no copy of one to find.
     copy = null;
   } else if (subject.kind === 'artist') {
@@ -152,6 +204,11 @@ function libraryCopy(subject: CoverSubject, subjectKey: string): CoverSource | n
       context.artists
     );
     if (match && match.cover.kind !== 'none') copy = match.cover;
+  } else if (subject.exact) {
+    const match = context.albums.find(album => subject.mbid &&
+      album.externalIds.mbid?.toLowerCase() === subject.mbid.toLowerCase() &&
+      album.externalIds.mbidType === subject.mbidType && album.cover.kind !== 'none');
+    copy = match?.cover ?? null;
   } else {
     const match = matchAlbumToLibrary(
       {
@@ -181,10 +238,48 @@ export function resolveCoverNow(cover: CoverSource): ResolvedCover {
   if (copy) return { cover: copy, from: 'library' };
 
   for (const source of context.backups) {
+    const known = coverBackupFor(source)?.known?.(cover.subject);
+    if (known) return { cover: known, from: source };
     const entry = readRemembered(source, subjectKey);
     if (entry?.cover) return { cover: entry.cover, from: source };
   }
+  const subject = cover.subject;
+  if (subject.kind === 'recording' || (subject.kind === 'album' && subject.exact)) {
+    const artist = artistCoverSubject(subject.artistName);
+    if (artist) {
+      const copy = libraryCopy(artist, coverSubjectKey(artist));
+      if (copy) return { cover: copy, from: 'library' };
+    }
+  }
   return { cover, from: 'own' };
+}
+
+/**
+ * Keeps one bounded retry alive only while a mounted surface still needs this
+ * gap. The provider request itself remains shared across all observers.
+ */
+export function observeCoverResolution(cover: CoverSource): () => void {
+  const subjectKey = subjectKeyOf(cover);
+  if (!subjectKey) return () => {};
+
+  const observer = watched.get(subjectKey);
+  if (observer) {
+    observer.cover = cover;
+    observer.count += 1;
+  } else {
+    watched.set(subjectKey, { cover, count: 1, retries: 0 });
+  }
+  requestCoverBackup(cover);
+  scheduleRetry(subjectKey);
+
+  return () => {
+    const current = watched.get(subjectKey);
+    if (!current) return;
+    current.count -= 1;
+    if (current.count > 0) return;
+    watched.delete(subjectKey);
+    clearRetry(subjectKey);
+  };
 }
 
 /**
@@ -193,7 +288,7 @@ export function resolveCoverNow(cover: CoverSource): ResolvedCover {
  * again until their answer is stale; one that could not be reached is left
  * alone for a few minutes. Does nothing for a cover that needs no backup.
  */
-export function requestCoverBackup(cover: CoverSource): void {
+function requestCoverBackup(cover: CoverSource): void {
   if (cover.kind !== 'none' || !cover.subject || !context.online) return;
   const subject = cover.subject;
   const subjectKey = coverSubjectKey(subject);
@@ -204,6 +299,7 @@ export function requestCoverBackup(cover: CoverSource): void {
   for (const source of context.backups) {
     const backup = coverBackupFor(source);
     if (!backup?.handles(subject)) continue;
+    if (backup.known?.(subject)) break;
     const entry = readRemembered(source, subjectKey);
     if (entry && isFresh(entry, now)) {
       if (entry.cover) break;
@@ -219,22 +315,27 @@ export function requestCoverBackup(cover: CoverSource): void {
   void (async () => {
     try {
       for (const source of toAsk) {
+        if (!context.backups.includes(source)) continue;
         const backup = coverBackupFor(source);
         if (!backup) continue;
         try {
           const found = await backup.lookup(subject);
+          if (!context.backups.includes(source)) continue;
           failures.delete(storageKey(source, subjectKey));
           remember(source, subjectKey, found);
           if (found) {
+            clearRetry(subjectKey);
             notify();
             return;
           }
         } catch {
-          failures.set(storageKey(source, subjectKey), Date.now());
+          if (context.backups.includes(source)) failures.set(storageKey(source, subjectKey), Date.now());
         }
       }
     } finally {
       inFlight.delete(subjectKey);
+      if (resolveCoverNow(cover).from === 'own') scheduleRetry(subjectKey);
+      else clearRetry(subjectKey);
     }
   })();
 }

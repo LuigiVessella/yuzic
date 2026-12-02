@@ -2,6 +2,7 @@ import {
   compareResults,
   dedupeAndSort,
   dedupeResults,
+  findTopResult,
   resultKey,
   type SearchResult,
 } from './searchRanking';
@@ -117,9 +118,9 @@ describe('compareResults', () => {
     const artist = result({ type: 'artist' });
     const playlist = result({ type: 'playlist' });
 
-    expect(compareResults(song, album, QUERY)).toBeLessThan(0);
-    expect(compareResults(album, artist, QUERY)).toBeLessThan(0);
-    expect(compareResults(artist, playlist, QUERY)).toBeLessThan(0);
+    expect(compareResults(song, album, 'genre')).toBeLessThan(0);
+    expect(compareResults(album, artist, 'genre')).toBeLessThan(0);
+    expect(compareResults(artist, playlist, 'genre')).toBeLessThan(0);
   });
 
   it('falls back to alphabetical so equal results keep a stable order', () => {
@@ -144,6 +145,41 @@ describe('compareResults', () => {
 });
 
 describe('dedupeAndSort', () => {
+  it('prioritizes the exact artist and its tracks for an artist-shaped query', () => {
+    const artist = result({ id: 'artist', title: 'Daft Punk', type: 'artist', source: 'external' });
+    const track = result({ id: 'track', title: 'Around the World', artistName: 'Daft Punk', type: 'song', source: 'external' });
+    const homonym = result({ id: 'homonym', title: 'Daft Punk', artistName: 'Another Artist', type: 'song' });
+    const ordered = dedupeAndSort([homonym, track, artist], 'Daft Punk');
+    expect(ordered).toEqual([artist, track, homonym]);
+    expect(findTopResult(ordered, 'Daft Punk')).toBe(artist);
+  });
+
+  it('merges a recording incrementally while keeping the first row key and the downloaded reference', () => {
+    const first = result({ source: 'external', type: 'song', id: 'outside', externalSource: 'deezer',
+      title: 'Roads', artistName: 'Portishead', albumTitle: 'Dummy', durationSeconds: 308, externalIds: { isrc: 'ISRC-1' } });
+    const owned = result({ type: 'song', id: 'owned', title: 'Roads', artistName: 'Portishead', albumTitle: 'Dummy',
+      durationSeconds: 307, externalIds: { isrc: 'ISRC-1' }, isDownloaded: true });
+    const merged = dedupeAndSort([...dedupeAndSort([first], 'roads'), owned, first], 'roads');
+    expect(merged).toHaveLength(1);
+    expect(merged[0]).toMatchObject({ id: 'owned', isDownloaded: true });
+    expect(resultKey(merged[0])).toBe(resultKey(first));
+  });
+
+  it('keeps remixes and reused ISRCs apart, as well as release groups and editions', () => {
+    const original = result({ type: 'song', title: 'Flower In A Hurricane', artistName: 'Justice',
+      durationSeconds: 212, externalIds: { isrc: 'shared' } });
+    const remix = { ...original, id: 'remix', title: 'Flower In A Hurricane (Live Remix)', source: 'external' as const };
+    const release = result({ id: 'album', externalIds: { mbid: 'id', mbidType: 'release' } });
+    const group = result({ id: 'group', source: 'external', externalIds: { mbid: 'id', mbidType: 'release-group' } });
+    expect(dedupeResults([original, remix, release, group])).toHaveLength(4);
+  });
+
+  it('places a pertinent external recording ahead of an unrelated library result', () => {
+    const external = result({ title: 'Napule è', source: 'external', type: 'song', artistName: 'Pino Daniele' });
+    const local = result({ title: 'Other', type: 'song' });
+    expect(dedupeAndSort([local, external], 'napule e pino daniele')[0]).toBe(external);
+  });
+
   it('applies the whole cascade in order', () => {
     const results = [
       result({ id: '1', title: 'Kid A', source: 'external' }),

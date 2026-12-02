@@ -95,6 +95,61 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it('waits for an earlier native load before sending the next transport command', async () => {
+  const backend = createEngineBackend();
+  backend.setup();
+  await flush();
+  let settle!: () => void;
+  mockReturns.setQueue = new Promise<void>(resolve => { settle = resolve; });
+  backend.setMediaItems([item('first')], 0);
+  backend.setMediaItems([item('second')], 0);
+  backend.play();
+  await flush();
+  expect(named('setQueue')).toHaveLength(1);
+  expect(named('play')).toHaveLength(0);
+  settle();
+  await backend.whenTransportSettles();
+  expect(named('setQueue').map(({ args }) => (args[0] as { id: string }[])[0].id)).toEqual(['first', 'second']);
+  expect(named('play')).toHaveLength(1);
+});
+
+it('distinguishes native queue exhaustion from pause and stop', async () => {
+  const backend = createEngineBackend();
+  backend.setup();
+  await flush();
+  const listener = jest.fn();
+  backend.addListener(listener);
+  backend.setMediaItems([item('last')], 0);
+  await backend.whenTransportSettles();
+  mockListener?.({ type: 'trackChange', id: 'last', index: 0 });
+  mockListener?.({ type: 'stateChange', state: 'paused' });
+  mockListener?.({ type: 'stateChange', state: 'idle' });
+  expect(listener.mock.calls.filter(([event]) => event.type === 'queueEnded')).toEqual([]);
+  mockListener?.({ type: 'stateChange', state: 'ended' });
+  expect(listener).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: 'last' });
+});
+
+it('reports Bridge clock samples only for the native track, with stationary audio excluded', async () => {
+  const backend = createEngineBackend();
+  backend.setup();
+  await flush();
+  const mediaId = 'local:song:ext:externalStreaming:session';
+  const listener = jest.fn();
+  backend.addListener(listener);
+  backend.setMediaItems([item(mediaId)], 0);
+  await backend.whenTransportSettles();
+  mockListener?.({ type: 'stateChange', state: 'playing' });
+  mockListener?.({ type: 'progress', progress: { positionSec: 4, durationSec: 100, bufferedSec: 10 } });
+  expect(listener.mock.calls.some(([event]) => event.type === 'bridgePlaybackSample')).toBe(false);
+
+  mockListener?.({ type: 'trackChange', index: 0, id: mediaId });
+  const progress = { positionSec: 4, durationSec: 100, bufferedSec: 10 };
+  mockListener?.({ type: 'progress', id: mediaId, playing: true, progress });
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'bridgePlaybackSample', mediaId, playing: true }));
+  mockListener?.({ type: 'progress', id: mediaId, playing: true, progress });
+  expect(listener).toHaveBeenCalledWith(expect.objectContaining({ type: 'bridgePlaybackSample', mediaId, playing: false }));
+});
+
 describe('the queue the app can read straight away', () => {
   it('reflects a set queue before the engine has confirmed anything', () => {
     const backend = createEngineBackend();

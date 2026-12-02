@@ -176,7 +176,10 @@ export function createPlaybackCoordinator(
 
       // The queue itself does not change every track; the pointer does, so
       // this is the frequent write and the only one worth doing here.
-      deps.persistCurrentIndex(index);
+      if (song.contentKind !== 'externalStream' && song.contentKind !== 'preview') {
+        const externalBefore = deps.queue().slice(0, index).filter(entry => entry.song.contentKind === 'externalStream').length;
+        deps.persistCurrentIndex(index - externalBefore);
+      }
 
       // Resume a bookmarked track, but only from the top. Someone who has
       // already scrubbed forward is where they want to be.
@@ -195,11 +198,9 @@ export function createPlaybackCoordinator(
 
       // Sent as `nativeId`: this goes to the server, which knows only its own
       // ids, not the app's branded identity.
-      deps.syncServerQueue(
-        deps.queue(),
-        song.nativeId,
-        Math.floor(deps.backend().getProgress().position * 1000)
-      );
+      if (song.contentKind !== 'externalStream' && song.contentKind !== 'preview') {
+        deps.syncServerQueue(deps.queue(), song.nativeId, Math.floor(deps.backend().getProgress().position * 1000));
+      }
 
       // Last, because it reads the queue length and the index just settled.
       // A radio station is its own infinite feed with no seed to compute a

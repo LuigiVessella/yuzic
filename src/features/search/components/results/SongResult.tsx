@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import type { SearchResult } from '@/features/search/SearchContext';
+import { recordingVersion } from '@/domain/identity/musicIdentity';
 import MediaListRow from '@/components/MediaListRow';
 import IconActionButton from '@/components/IconActionButton';
 import { useTheme } from '@/features/theme/useTheme';
@@ -24,7 +25,7 @@ type Props = {
   bridgePlay?: BridgePlay;
 };
 
-/** Local songs play; external songs open their acquisition actions. */
+/** The full-track action can use the library or prepare audio through the Bridge. */
 export default function SongResult({ result, onPress, onOptions, bridgePlay }: Props) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -33,7 +34,12 @@ export default function SongResult({ result, onPress, onOptions, bridgePlay }: P
     <MediaListRow
       title={result.title}
       testID="search-result-song"
-      subtitle={result.subtext}
+      subtitle={[
+        recordingVersion(result.title),
+        result.artistName || result.subtext,
+        result.albumTitle,
+        result.isDownloaded ? t('search.downloaded') : result.source === 'local' ? t('search.inLibrary') : undefined,
+      ].filter(Boolean).join(' · ')}
       cover={result.cover}
       onPress={() => onPress(result)}
       trailing={

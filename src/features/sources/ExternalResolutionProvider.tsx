@@ -1,3 +1,4 @@
+import { musicMatch } from '@/domain/identity/musicIdentity';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ExternalResolutionContext } from './externalResolutionContext';
 import { useRouter } from 'expo-router';
@@ -28,12 +29,16 @@ export function ExternalResolutionProvider({ children }: { children: React.React
   // Callers that want to bypass the library match (fuzzy false positives)
   // don't come through here — they push albumView/artistView directly with
   // forceExternal, which the unified screens honor.
-  const resolveAndNavigateToAlbum = useCallback(async (item: RoutableAlbum) => {
+  const resolveAndNavigateToAlbum = useCallback(async (item: RoutableAlbum, identityOnly = false) => {
     const localMatch = matchAlbumToLibrary(
       { externalIds: item.externalIds, title: item.title, artistName: item.artist.name },
       albums
     );
-    if (localMatch) {
+    if (localMatch && (!identityOnly || musicMatch({
+      key: 'browse', kind: 'album', origin: 'external', ids: item.externalIds, title: item.title, artist: item.artist.name,
+    }, {
+      key: 'library', kind: 'album', origin: 'library', ids: localMatch.externalIds, title: localMatch.title, artist: localMatch.artist.name,
+    }))) {
       // /albumView resolves this param by calling the server adapter
       // (useAlbum -> api.albums.get(id)), so it needs the origin's own id,
       // not the on-device localId.
@@ -44,7 +49,7 @@ export function ExternalResolutionProvider({ children }: { children: React.React
     // Browsed through a source already: open it there, no search needed.
     const known = knownAlbumRoute(item, browsableSources);
     if (known) {
-      router.push({ pathname: '/albumView', params: known });
+      router.push({ pathname: '/albumView', params: identityOnly ? { ...known, forceExternal: 'true' } : known });
       return;
     }
 
@@ -70,9 +75,13 @@ export function ExternalResolutionProvider({ children }: { children: React.React
     albumPickerRef.current?.present();
   }, [albums, enabledSources, browsableSources, router]);
 
-  const resolveAndNavigateToArtist = useCallback(async (item: RoutableArtist) => {
+  const resolveAndNavigateToArtist = useCallback(async (item: RoutableArtist, identityOnly = false) => {
     const localMatch = matchArtistToLibrary({ externalIds: item.externalIds, name: item.name }, artists);
-    if (localMatch) {
+    if (localMatch && (!identityOnly || musicMatch({
+      key: 'browse', kind: 'artist', origin: 'external', ids: item.externalIds, title: item.name,
+    }, {
+      key: 'library', kind: 'artist', origin: 'library', ids: localMatch.externalIds, title: localMatch.name,
+    }))) {
       // Server adapter identity, same reasoning as the album branch above.
       router.push({ pathname: '/artistView', params: { id: localMatch.nativeId } });
       return;

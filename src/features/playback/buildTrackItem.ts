@@ -30,6 +30,7 @@ export function buildTrackItem(resource: PlayableResource, extra?: RequestHeader
     duration: track.durationSec,
     url: track.uri.startsWith('file://') ? { uri: track.uri } : track.uri,
     artworkUrl: track.artworkUri,
+    ...(track.contentKind === 'externalStream' ? { ephemeral: true } : {}),
     ...(isContinuous(track.contentKind) ? { continuous: true } : {}),
     ...(track.headers ? { headers: track.headers } : {}),
     ...(track.artworkHeaders ? { artworkHeaders: track.artworkHeaders } : {}),

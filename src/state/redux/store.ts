@@ -101,6 +101,9 @@ const listenbrainzMigrate = (state: any, currentVersion: number): Promise<any> =
   const cleaned: Record<string, any> = {};
   for (const [serverId, entry] of Object.entries(byServer)) {
     const { nowPlayingEnabled: _np, ...rest } = (entry as Record<string, unknown>) ?? {};
+    if (typeof (rest as Record<string, unknown>).metadataLookupEnabled !== 'boolean') {
+      (rest as Record<string, unknown>).metadataLookupEnabled = false;
+    }
     cleaned[serverId] = rest;
   }
   return Promise.resolve({ ...state, byServer: cleaned });
@@ -109,7 +112,7 @@ const listenbrainzMigrate = (state: any, currentVersion: number): Promise<any> =
 const listenbrainzPersistConfig = {
   key: 'listenbrainz',
   storage,
-  version: 1,
+  version: 2,
   migrate: listenbrainzMigrate,
 };
 // Playback is written on every track change and (throttled) every few seconds

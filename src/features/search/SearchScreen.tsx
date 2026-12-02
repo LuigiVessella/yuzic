@@ -1,4 +1,4 @@
-import { contentWidth, hitSlopFor, iconSize, motion, spacing, tinted, typography } from '@/constants/design';
+import { contentWidth, controlSize, hitSlopFor, iconSize, motion, spacing, tinted, typography } from '@/constants/design';
 import React, { useEffect, useRef } from 'react';
 import { View, TextInput, StyleSheet, ScrollView } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useTranslation } from 'react-i18next';
 
+import { Text } from '@/components/Text';
 import StatusBanner from '@/components/StatusBanner';
 import { useTheme } from '@/features/theme/useTheme';
 import { useIconSize } from '@/features/theme/useIconSize';
@@ -19,6 +20,8 @@ import { useScrollClearance } from '@/features/theme/useScrollClearance';
 import { useSearchScreenModel } from '@/features/search/useSearchScreenModel';
 import SearchFiltersSheet from './components/SearchFiltersSheet';
 import SearchResultsBody from './components/SearchResultsBody';
+
+const RESULT_TYPES = ['all', 'song', 'album', 'artist', 'playlist'] as const;
 
 /**
  * The Search screen's JSX and styling only — every piece of state, effect,
@@ -113,16 +116,35 @@ const Search = () => {
           testID="search-filters-button"
           accessibilityRole="button"
           accessibilityLabel={t('search.filters.title')}
-          accessibilityState={{ selected: m.showExternalResults }}
+          accessibilityState={{ selected: m.resultScope !== 'all' }}
           style={[
             styles.filtersButton,
-            { backgroundColor: m.showExternalResults ? tinted(colors.themeColor, 'selected') : colors.muted, borderRadius: rad.md },
+            { backgroundColor: m.resultScope !== 'all' ? tinted(colors.themeColor, 'selected') : colors.muted, borderRadius: rad.md },
           ]}
           onPress={() => filtersSheetRef.current?.present()}
         >
-          <SlidersHorizontal size={icons.row} color={m.showExternalResults ? colors.themeColor : colors.secondary} />
+          <SlidersHorizontal size={icons.row} color={m.resultScope !== 'all' ? colors.themeColor : colors.secondary} />
         </Touchable>
       </View>
+
+      {!!m.query.trim() && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.typeStrip} contentContainerStyle={styles.types}>
+          {RESULT_TYPES.map(type => {
+            const selected = m.resultType === type;
+            return (
+              <Touchable
+                key={type}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => m.setResultType(type)}
+                style={[styles.type, { backgroundColor: selected ? tinted(colors.themeColor, 'selected') : colors.muted, borderRadius: rad.pillFor(controlSize.minimumTarget) }]}
+              >
+                <Text style={[typography.caption, { color: colors.secondary }]}>{t(`search.resultTypes.${type}`)}</Text>
+              </Touchable>
+            );
+          })}
+        </ScrollView>
+      )}
 
       {m.hasSearched && !m.isLoading && (m.hasError || m.degraded) && (
         <StatusBanner
@@ -166,6 +188,9 @@ const Search = () => {
 export default Search;
 
 const styles = StyleSheet.create({
+  typeStrip: { flexGrow: 0, flexShrink: 0, height: controlSize.minimumTarget + spacing.xs * 2 },
+  types: { alignItems: 'center', paddingHorizontal: spacing.page, gap: spacing.xs },
+  type: { minHeight: controlSize.minimumTarget, justifyContent: 'center', paddingHorizontal: spacing.sm },
   container: {
     flex: 1,
   },

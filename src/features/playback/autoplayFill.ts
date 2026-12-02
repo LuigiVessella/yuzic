@@ -1,4 +1,5 @@
 import type { PlayableResource } from '@/features/playback/playableResource';
+import type { LocalId } from '@/domain/identity/LocalId';
 
 /**
  * When Autoplay tops the queue up, and what it asks for.
@@ -46,7 +47,7 @@ type FillRequest = {
   recentResources: PlayableResource[];
   /** Everything already queued, keyed by identity, so a fill never re-adds
    * what is present — see `QueueFillProvider.fetchExtension`'s `excludeIds`. */
-  excludeIds: Set<string>;
+  excludeIds: Set<LocalId>;
   count: number;
 };
 

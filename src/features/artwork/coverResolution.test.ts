@@ -11,6 +11,12 @@ jest.mock('@/providers/registry/coverBackups', () => ({
   coverBackupFor: (source: string) => mockBackups[source] ?? null,
 }));
 
+/* eslint-disable no-var -- shared storage survives the isolated resolver reloads below */
+var mockStorage: typeof import('@/state/mmkvStorage');
+/* eslint-enable no-var */
+
+jest.mock('@/state/mmkvStorage', () => mockStorage);
+
 type MockBackup = {
   source: string;
   handles: (subject: CoverSubject) => boolean;
@@ -27,7 +33,7 @@ type Resolution = typeof import('./coverResolution');
 function load(): { resolution: Resolution; storage: typeof import('@/state/mmkvStorage') } {
   let loaded!: { resolution: Resolution; storage: typeof import('@/state/mmkvStorage') };
   jest.isolateModules(() => {
-    loaded = { resolution: require('./coverResolution'), storage: require('@/state/mmkvStorage') };
+    loaded = { resolution: require('./coverResolution'), storage: mockStorage };
   });
   return loaded;
 }
@@ -36,8 +42,16 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0));
 };
 
-function backup(source: string, answer: (subject: CoverSubject) => CoverSource | null, handles = () => true): MockBackup {
+function backup(
+  source: string,
+  answer: (subject: CoverSubject) => CoverSource | null,
+  handles: MockBackup['handles'] = () => true,
+): MockBackup {
   return { source, handles, lookup: jest.fn(async (subject: CoverSubject) => answer(subject)) };
+}
+
+function request(resolution: Resolution, cover: CoverSource): void {
+  resolution.observeCoverResolution(cover)();
 }
 
 const url = (u: string): CoverSource => ({ kind: 'url', url: u });
@@ -76,6 +90,8 @@ function libraryAlbum(title: string, artistName: string, cover: CoverSource): Al
 
 beforeEach(() => {
   mockBackups = {};
+  mockStorage = jest.requireActual('@/state/mmkvStorage');
+  mockStorage.mmkv.clearAll();
 });
 
 describe('cover resolution', () => {
@@ -85,7 +101,7 @@ describe('cover resolution', () => {
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
 
     const own = url('server');
-    resolution.requestCoverBackup(own);
+    request(resolution, own);
     await flush();
 
     expect(resolution.resolveCoverNow(own)).toEqual({ cover: own, from: 'own' });
@@ -97,7 +113,7 @@ describe('cover resolution', () => {
     const { resolution } = load();
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
 
-    resolution.requestCoverBackup({ kind: 'none' });
+    request(resolution, { kind: 'none' });
     await flush();
 
     expect(mockBackups.deezer.lookup).not.toHaveBeenCalled();
@@ -113,7 +129,7 @@ describe('cover resolution', () => {
     });
 
     const gap = artistGap('bibio');
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
 
     expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('library-bibio'), from: 'library' });
@@ -140,12 +156,82 @@ describe('cover resolution', () => {
     resolution.subscribeCoverResolution(heard);
 
     const gap = albumGap('Kid A', 'Radiohead', 'mbid-1');
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
 
     expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('caa'), from: 'coverartarchive' });
     expect(mockBackups.deezer.lookup).not.toHaveBeenCalled();
     expect(heard).toHaveBeenCalled();
+  });
+
+  it('uses the consented Deezer backup after an exact CAA miss, but never when Deezer is disabled', async () => {
+    mockBackups.coverartarchive = backup('coverartarchive', () => null);
+    mockBackups.deezer = backup('deezer', () => url('strict-deezer'));
+    const { resolution } = load();
+    const gap: CoverSource = { kind: 'none', subject: {
+      kind: 'album', exact: true, deezerFallback: true, year: 2000, releaseType: 'album',
+      title: 'Kid A', artistName: 'Radiohead', mbid: 'group-1', mbidType: 'release-group',
+    } };
+
+    resolution.setCoverResolutionContext({ backups: ['coverartarchive'], online: true });
+    request(resolution, gap);
+    await flush();
+    expect(mockBackups.deezer.lookup).not.toHaveBeenCalled();
+
+    resolution.setCoverResolutionContext({ backups: ['coverartarchive', 'deezer'], online: true });
+    request(resolution, gap);
+    await flush();
+    expect(mockBackups.coverartarchive.lookup).toHaveBeenCalledTimes(1);
+    expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
+    expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('strict-deezer'), from: 'deezer' });
+  });
+
+  it('does not send an exact but unqualified album to a name-based backup', async () => {
+    mockBackups.deezer = backup(
+      'deezer',
+      () => url('unverified'),
+      subject => subject.kind === 'album' && (!subject.exact || subject.deezerFallback === true),
+    );
+    const { resolution } = load();
+    resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
+    const gap: CoverSource = { kind: 'none', subject: {
+      kind: 'album', exact: true, title: 'Live', artistName: 'Artist',
+      mbid: 'group-live', mbidType: 'release-group',
+    } };
+
+    request(resolution, gap);
+    await flush();
+    expect(mockBackups.deezer.lookup).not.toHaveBeenCalled();
+  });
+
+  it('only borrows a library album with the same typed release for an exact cover', () => {
+    const { resolution } = load();
+    const gap: CoverSource = { kind: 'none', subject: { kind: 'album', exact: true,
+      title: 'Kid A', artistName: 'Radiohead', mbid: 'release-1', mbidType: 'release' } };
+    const wrong = { ...libraryAlbum('Kid A', 'Radiohead', url('wrong')), externalIds: { mbid: 'release-1', mbidType: 'release-group' as const } };
+    resolution.setCoverResolutionContext({ albums: [wrong] });
+    expect(resolution.resolveCoverNow(gap).cover).toBe(gap);
+    const exact = { ...libraryAlbum('Kid A', 'Radiohead', url('exact')), externalIds: { mbid: 'release-1', mbidType: 'release' as const } };
+    resolution.setCoverResolutionContext({ albums: [wrong, exact] });
+    expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('exact'), from: 'library' });
+  });
+
+  it('publishes late artwork only on the matching recording subject and coalesces requests', async () => {
+    let finish!: (artwork: CoverSource) => void;
+    mockBackups.coverartarchive = backup('coverartarchive', () => null);
+    mockBackups.coverartarchive.lookup.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const { resolution } = load();
+    resolution.setCoverResolutionContext({ backups: ['coverartarchive'], online: true });
+    const old: CoverSource = { kind: 'none', subject: { kind: 'recording', mbid: 'old', artistName: 'Artist' } };
+    const current: CoverSource = { kind: 'none', subject: { kind: 'recording', mbid: 'current', artistName: 'Artist' } };
+    request(resolution, old);
+    request(resolution, old);
+    finish(url('old-art'));
+    await flush();
+    expect(resolution.resolveCoverNow(current).cover).toBe(current);
+    expect(resolution.resolveCoverNow(old).cover).toEqual(url('old-art'));
+    request(resolution, old);
+    expect(mockBackups.coverartarchive.lookup).toHaveBeenCalledTimes(1);
   });
 
   it('moves on to the next backup when one has nothing, and skips one that cannot answer the subject', async () => {
@@ -156,7 +242,7 @@ describe('cover resolution', () => {
     resolution.setCoverResolutionContext({ backups: ['coverartarchive', 'deezer', 'lrclib'], online: true });
 
     const gap = artistGap('Boards of Canada');
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
 
     expect(mockBackups.coverartarchive.lookup).not.toHaveBeenCalled();
@@ -170,8 +256,8 @@ describe('cover resolution', () => {
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
 
     for (let round = 0; round < 2; round++) {
-      resolution.requestCoverBackup(artistGap('Found'));
-      resolution.requestCoverBackup(artistGap('Missing'));
+      request(resolution, artistGap('Found'));
+      request(resolution, artistGap('Missing'));
       await flush();
     }
 
@@ -183,14 +269,14 @@ describe('cover resolution', () => {
     const { resolution } = load();
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
     const gap = artistGap('Toggled');
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
 
     resolution.setCoverResolutionContext({ backups: [] });
     expect(resolution.resolveCoverNow(gap).from).toBe('own');
 
     resolution.setCoverResolutionContext({ backups: ['deezer'] });
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
     expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('deezer'), from: 'deezer' });
     expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
@@ -200,11 +286,11 @@ describe('cover resolution', () => {
     mockBackups.deezer = backup('deezer', () => url('deezer'));
     const { resolution } = load();
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
-    resolution.requestCoverBackup(artistGap('Seen'));
+    request(resolution, artistGap('Seen'));
     await flush();
 
     resolution.setCoverResolutionContext({ online: false });
-    resolution.requestCoverBackup(artistGap('Unseen'));
+    request(resolution, artistGap('Unseen'));
     await flush();
 
     expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
@@ -224,15 +310,15 @@ describe('cover resolution', () => {
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
     const gap = artistGap('Flaky');
 
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
     expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
 
     failing = false;
     now.mockReturnValue(1_000_000 + 6 * 60 * 1000);
-    resolution.requestCoverBackup(gap);
+    request(resolution, gap);
     await flush();
 
     expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(2);
@@ -245,11 +331,28 @@ describe('cover resolution', () => {
     const { resolution, storage } = load();
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
 
-    resolution.requestCoverBackup(artistGap('Stored', 'mbid-stored'));
+    request(resolution, artistGap('Stored', 'mbid-stored'));
     await flush();
 
     const raw = storage.mmkv.getString('cover-backup:v2:deezer:artist:mbid:mbid-stored');
     expect(raw && JSON.parse(raw).cover).toEqual(url('deezer'));
+  });
+
+  it('reuses a positive MMKV answer after the resolver is reloaded', async () => {
+    mockBackups.deezer = backup('deezer', () => url('persisted'));
+    const gap = artistGap('Persisted', 'mbid-restart');
+    const first = load();
+    first.resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
+    request(first.resolution, gap);
+    await flush();
+    expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
+
+    const second = load();
+    second.resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
+    expect(second.resolution.resolveCoverNow(gap)).toEqual({ cover: url('persisted'), from: 'deezer' });
+    request(second.resolution, gap);
+    await flush();
+    expect(mockBackups.deezer.lookup).toHaveBeenCalledTimes(1);
   });
 
   it('drops answers kept under the old exact-name rule and asks again', async () => {
@@ -259,7 +362,7 @@ describe('cover resolution', () => {
     storage.mmkv.set(retired, JSON.stringify({ cover: null, at: Date.now() }));
     resolution.setCoverResolutionContext({ backups: ['deezer'], online: true });
 
-    resolution.requestCoverBackup(artistGap('Old Miss', 'mbid-old'));
+    request(resolution, artistGap('Old Miss', 'mbid-old'));
     await flush();
 
     expect(storage.mmkv.getString(retired)).toBeUndefined();

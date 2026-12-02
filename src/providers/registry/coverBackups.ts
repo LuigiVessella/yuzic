@@ -11,12 +11,14 @@ import * as deezer from '@/providers/integration/deezer';
 import { fetchWithTimeout } from '@/providers/http/fetchWithTimeout';
 import type { CoverSource, CoverSubject } from '@/domain/entities/Cover';
 import { leadArtistName, normalizeName } from '@/domain/identity/matching';
+import { lookupRecordingArtwork } from '@/providers/integration/listenbrainz/recordingArtwork';
 import type { SourceId } from './sources';
 
 interface CoverBackup {
   source: SourceId;
   /** Whether this source can answer for this kind of subject at all. */
   handles(subject: CoverSubject): boolean;
+  known?(subject: CoverSubject): CoverSource | null;
   /**
    * The picture this source has for the subject, or `null` when it has none —
    * a definite answer, remembered as one. Throws when the source could not be
@@ -45,10 +47,13 @@ type RadioBrowserStation = { name?: string; favicon?: string };
  */
 const coverArtArchive: CoverBackup = {
   source: 'coverartarchive',
-  handles: subject => subject.kind === 'album' && Boolean(subject.mbid),
+  handles: subject => subject.kind === 'recording' || (subject.kind === 'album' && Boolean(subject.mbid)),
+  known: subject => subject.kind === 'album' && subject.archiveFront && subject.mbid && subject.mbidType
+    ? { kind: 'coverartarchive', mbid: subject.mbid, mbidType: subject.mbidType } : null,
   async lookup(subject) {
+    if (subject.kind === 'recording') return lookupRecordingArtwork(subject.mbid, subject.albumTitle);
     if (subject.kind !== 'album' || !subject.mbid) return null;
-    const kinds = subject.mbidType === 'release'
+    const kinds = subject.exact && subject.mbidType ? [subject.mbidType] : subject.mbidType === 'release'
       ? (['release', 'release-group'] as const)
       : (['release-group', 'release'] as const);
 
@@ -82,7 +87,8 @@ const deezerCatalogue: CoverBackup = {
   source: 'deezer',
   // Everything it has a catalogue for, which is music — a music service knows
   // nothing about radio stations.
-  handles: subject => subject.kind !== 'station',
+  handles: subject => subject.kind === 'artist' ||
+    (subject.kind === 'album' && (!subject.exact || subject.deezerFallback === true)),
   async lookup(subject) {
     if (subject.kind === 'artist') {
       const name = leadArtistName(subject.name);
@@ -91,12 +97,14 @@ const deezerCatalogue: CoverBackup = {
       return match.cover.kind === 'none' ? null : match.cover;
     }
     if (subject.kind !== 'album') return null;
+    if (subject.exact && (!subject.deezerFallback || subject.year === undefined || !subject.releaseType)) return null;
     const artistName = leadArtistName(subject.artistName);
     const match = await deezer.resolveDeezerAlbum(artistName, subject.title);
     if (!match) return null;
     const sameAlbum =
       normalizeName(match.title) === normalizeName(subject.title) &&
-      sameLeadArtist(match.artist.name, artistName);
+      sameLeadArtist(match.artist.name, artistName) &&
+      (!subject.exact || (match.year === subject.year && match.releaseType === subject.releaseType));
     return sameAlbum && match.cover.kind !== 'none' ? match.cover : null;
   },
 };

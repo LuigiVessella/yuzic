@@ -1,6 +1,5 @@
 import { spacing, typography } from '@/constants/design';
 import { useIconSize } from '@/features/theme/useIconSize';
-import SourceBadge from '@/components/SourceBadge';
 import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { StyleSheet, ScrollView, View, RefreshControl } from 'react-native'
 import { Text } from '@/components/Text'
@@ -15,10 +14,8 @@ import { useIsOffline } from '@/features/connectivity/useIsOffline'
 import { useServerReachable } from '@/features/connectivity/useServerReachable'
 import { connectivityBanner } from '@/features/connectivity/connectivityBanner'
 import { selectSourceUses } from '@/features/settings/sources/state'
-import { selectShowSourceHeaders } from '@/features/settings/appearance/state';
 import { resolveHomeShelfOrder, selectHomeServerSectionsEnabled, selectHomeShelfOrders, selectHomeShelfVisibilityMap, type HomeShelfTier } from '@/features/settings/home/state';
 import { HOME_SOURCE_TIERS, CATALOGUE_HOME_USE, refreshCatalogueDiscovery } from '@/providers/registry/homeDiscovery'
-import { SOURCES } from '@/providers/registry/sources'
 
 import QuickPicksSection from './components/QuickPicksSection'
 import RecentlyPlayed from './components/RecentlyPlayed'
@@ -35,6 +32,7 @@ import LocalMixSection from './components/LocalMixSection'
 import LBSimilarForYouSection from './components/LBSimilarForYouSection'
 import LBCreatedForSection from './components/LBCreatedForSection'
 import ContinuePlayingSection from './components/ContinuePlayingSection'
+import DiscoveryRecommendationsSection from './components/DiscoveryRecommendationsSection'
 import SourceGroup from './components/SourceGroup'
 import StatusBanner from '@/components/StatusBanner'
 import { ResumeQueueBanner } from './components/ResumeQueueBanner'
@@ -101,7 +99,6 @@ export default function Home() {
   const serverReachable = useServerReachable()
   const banner = connectivityBanner({ isOffline, serverReachable })
   const sourceUses = useSelector(selectSourceUses)
-  const showSourceHeaders = useSelector(selectShowSourceHeaders)
   const homeServerEnabled = useSelector(selectHomeServerSectionsEnabled)
   const homeVisibility = useSelector(selectHomeShelfVisibilityMap)
   const shelfOrders = useSelector(selectHomeShelfOrders)
@@ -154,56 +151,26 @@ export default function Home() {
     [visibleLibrary, refreshKey]
   )
 
-  // Server discovery is on whenever the adapter provides it — no per-user
-  // toggle, matching how radio and shares appear only where the server can
-  // back them. Every outside tier waits for its source's Home switch, and is
-  // not attempted offline.
-  const sourceGroups = useMemo(() => {
-    const groups = [
-      {
-        id: 'server',
-        label: t('explore.sources.server'),
-        // Your own server is not a third-party brand, so it gets the app's own
-        // accent rather than borrowing an outside source's colour.
-        color: colors.themeColor,
-        letter: 'S',
-        sections: visibleServer,
-        enabled: Boolean(api.discovery) && homeServerEnabled,
-      },
-      ...HOME_SOURCE_TIERS.map(tier => ({
-        id: tier.source,
-        label: t(SOURCES[tier.source].nameKey),
-        color: tier.badge.color,
-        letter: tier.badge.letter,
-        sections: visibleSources[tier.source] ?? [],
-        enabled: Boolean(sourceUses?.[`${tier.source}.homeShelves`]) && !isOffline,
-      })),
-    ]
-    return groups.map(source => {
-      if (!source.enabled || source.sections.length === 0) return null
-      // The shelves under a source decide for themselves whether they have
-      // anything; the group withholds the heading until one of them says it
-      // does, so a source that renders nothing takes its label with it.
-      return (
-        <SourceGroup
-          key={source.id}
-          sectionKeys={source.sections.map(config => config.key)}
-          header={
-            <View style={styles.sourceHeader}>
-              {showSourceHeaders && (
-                <SourceBadge letter={source.letter} color={source.color} />
-              )}
-              <Text style={[styles.sourceHeaderText, { color: colors.subtext }]}>
-                {source.label}
-              </Text>
-            </View>
-          }
-        >
-          {source.sections.map(config => renderSection(config, refreshKey))}
-        </SourceGroup>
-      )
-    })
-  }, [t, colors.themeColor, colors.subtext, visibleServer, visibleSources, api.discovery, homeServerEnabled, sourceUses, isOffline, showSourceHeaders, refreshKey])
+  const { mixes, discoveries, activity } = useMemo(() => {
+    const byUse = HOME_SOURCE_TIERS.flatMap(tier =>
+      !isOffline && sourceUses?.[`${tier.source}.homeShelves`] ? visibleSources[tier.source] ?? [] : []);
+    const serverSections = api.discovery && homeServerEnabled ? visibleServer : [];
+    const mixes = [...serverSections.filter(config => config.type === 'localMix'), ...byUse.filter(config => config.type === 'lbCreatedFor')];
+    const artistShelf = byUse.find(config => config.type === 'lbSimilarArtistsForYou') ??
+      byUse.find(config => config.type === 'topArtists');
+    const albumShelf = byUse.find(config => config.type === 'charts') ?? serverSections.find(config => config.type === 'serverRandom');
+    const discoveries = [artistShelf, albumShelf].flatMap(shelf => shelf ? [shelf] : []);
+    return { mixes, discoveries, activity: serverSections.filter(config => config.type === 'serverNowPlaying') };
+  }, [api.discovery, homeServerEnabled, isOffline, sourceUses, visibleServer, visibleSources]);
+
+  const sectionGroup = (configs: SectionConfig[], title: string) => configs.length > 0 && (
+    <SourceGroup
+      sectionKeys={configs.map(config => config.key)}
+      header={<Text accessibilityRole="header" style={[styles.groupHeading, { color: colors.secondary }]}>{t(title)}</Text>}
+    >
+      {configs.map(config => renderSection(config, refreshKey))}
+    </SourceGroup>
+  );
 
   return (
     <ScrollView
@@ -241,6 +208,9 @@ export default function Home() {
       <DownloadsInProgressBanner />
 
       {resumeElements}
+      {homeVisibility.unifiedRecommendations !== false && <DiscoveryRecommendationsSection refreshKey={refreshKey} online={!isOffline} />}
+      {sectionGroup(mixes, 'explore.sections.createdForYou')}
+      {sectionGroup(discoveries, 'explore.sections.discoverMusic')}
 
       {visibleLibrary.length > 0 && (
         <>
@@ -253,7 +223,7 @@ export default function Home() {
         </>
       )}
 
-      {sourceGroups}
+      {activity.map(config => renderSection(config, refreshKey))}
     </ScrollView>
   )
 }
@@ -269,6 +239,7 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.page,
     marginBottom: spacing.sm,
   },
+  groupHeading: { ...typography.navigationTitle, paddingHorizontal: spacing.page, paddingTop: spacing.lg },
   sourceHeader: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -16,7 +16,7 @@ import SettingsRow from '../components/SettingsRow';
 import StreamingQuality from './components/StreamingQuality';
 import Crossfade from './components/Crossfade';
 import Loudness from './components/Loudness';
-import { selectPreferredCodec, selectAutoplayEnabled, selectResumeLongTracksEnabled, setPreferredCodec, setAutoplayEnabled, setResumeLongTracksEnabled } from '@/features/settings/playback/state';
+import { selectPreferredCodec, selectAutoplayEnabled, selectExternalAutoplayEnabled, selectResumeLongTracksEnabled, setPreferredCodec, setAutoplayEnabled, setExternalAutoplayEnabled, setResumeLongTracksEnabled } from '@/features/settings/playback/state';
 import { useSimilarityService } from '@/providers/registry/similarityService';
 import { confirmDestructive } from '@/components/confirmDestructive';
 
@@ -29,6 +29,7 @@ const PlayerSettings: React.FC = () => {
   const serverHasLoudness = useServerLoudness();
   const preferredCodec = useSelector(selectPreferredCodec);
   const autoplayEnabled = useSelector(selectAutoplayEnabled);
+  const externalAutoplayEnabled = useSelector(selectExternalAutoplayEnabled);
   const resumeLongTracks = useSelector(selectResumeLongTracksEnabled);
   const hasSimilarityService = useSimilarityService() !== null;
   // Presence, not provider: a server whose adapter declares Opus gets the
@@ -55,6 +56,12 @@ const PlayerSettings: React.FC = () => {
       value: autoplayEnabled,
       onValueChange: (v: boolean) => dispatch(setAutoplayEnabled(v)),
     },
+    {
+      label: t('settings.player.externalAutoplay'),
+      subtext: t('settings.player.externalAutoplaySubtext'),
+      value: externalAutoplayEnabled,
+      onValueChange: (v: boolean) => dispatch(setExternalAutoplayEnabled(v)),
+    },
     // Long-form resume (audiobooks, DJ sets, podcast episodes). Off means
     // a paused 90-min mix restarts from the top next time. Podcast episodes
     // are always bookmarkable, so this toggle governs songs ≥ 20 minutes.
@@ -64,7 +71,7 @@ const PlayerSettings: React.FC = () => {
       value: resumeLongTracks,
       onValueChange: (v: boolean) => dispatch(setResumeLongTracksEnabled(v)),
     },
-  ], [t, hasSimilarityService, autoplayEnabled, resumeLongTracks, dispatch]);
+  ], [t, hasSimilarityService, autoplayEnabled, externalAutoplayEnabled, resumeLongTracks, dispatch]);
 
   // The stream cache is the player's own, and separate from downloads: it
   // fills itself as you listen so a re-listen doesn't refetch, and evicts

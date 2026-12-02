@@ -40,7 +40,7 @@ export default function ContinuePlayingSection() {
   const { colors } = useTheme();
   const rad = useRadius();
   const { width: screenWidth } = useWindowDimensions();
-  const { playSong } = usePlayingActions();
+  const { playRecording, playSong } = usePlayingActions();
   // Already keyed by `localId`, which is what the bookmark join below needs:
   // the store builds that index once for the app rather than once per
   // component.
@@ -87,8 +87,9 @@ export default function ContinuePlayingSection() {
     // useBookmarkManager wiring in PlayingContext) and resolves a fresh
     // stream URL from the song's own provenance/streamId internally — no
     // credentialled URL needs building here.
-    void playSong(entry.song);
-  }, [playSong]);
+    if (entry.song.contentKind === 'song') void playRecording(entry.song);
+    else void playSong(entry.song);
+  }, [playRecording, playSong]);
 
   const renderEntry = useCallback(({ item }: { item: Entry }) => (
     <OptionsTile

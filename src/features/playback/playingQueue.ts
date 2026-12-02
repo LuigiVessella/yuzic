@@ -87,8 +87,10 @@ export function reconcileUnshuffledQueue<T>(
 // untouched. Smart Shuffle needs to know what's outside the original
 // selection; Smooth Transitions needs to know where one context ends and an
 // unrelated one begins — both read off the same segment list.
+export type SingleTrackContext = 'single' | 'discovery';
+
 export type QueueSegmentSource =
-  | { kind: 'user'; contextId: string; contextType: 'album' | 'playlist' | 'adhoc' }
+  | { kind: 'user'; contextId: string; contextType: 'album' | 'playlist' | 'adhoc'; selection?: SingleTrackContext | 'radio' | 'curated-mix' | 'manual' }
   | { kind: 'autoplay-fill'; contextId: string }
   | { kind: 'transition-bridge'; fromContextId: string; toContextId: string }
 

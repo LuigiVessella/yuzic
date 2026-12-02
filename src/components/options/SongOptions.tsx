@@ -33,8 +33,8 @@ type SongOptionsProps = {
   albumTitle?: string;
   /** External-song-only: album context for its options sheet. */
   albumArtist?: string;
-  /** External-song-only: called (and the sheet dismissed) when "Play" is pressed. */
-  onPlay?: () => void;
+  /** A resolved catalogue clip, when available. */
+  previewUrl?: string;
 };
 
 function formatDate(value: string | number | undefined): string {
@@ -59,7 +59,7 @@ function isExternalSongOrigin(song: Song): boolean {
 }
 
 const SongOptions = forwardRef<BottomSheetModal, SongOptionsProps>(
-  ({ selectedSong, onAddToPlaylist, onSleepTimer, onNavigate, albumTitle, albumArtist, onPlay }, ref) => {
+  ({ selectedSong, onAddToPlaylist, onSleepTimer, onNavigate, albumTitle, albumArtist, previewUrl }, ref) => {
     if (isExternalSongOrigin(selectedSong)) {
       return (
         <ExternalSongOptionsSheet
@@ -67,7 +67,7 @@ const SongOptions = forwardRef<BottomSheetModal, SongOptionsProps>(
           song={selectedSong}
           albumTitle={albumTitle ?? ''}
           albumArtist={albumArtist ?? ''}
-          onPlay={onPlay}
+          previewUrl={previewUrl}
         />
       );
     }
@@ -198,11 +198,11 @@ type ExternalSongOptionsSheetProps = {
   song: Song;
   albumTitle: string;
   albumArtist: string;
-  onPlay?: () => void;
+  previewUrl?: string;
 };
 
 const ExternalSongOptionsSheet = forwardRef<BottomSheetModal, ExternalSongOptionsSheetProps>(
-  ({ song, albumTitle, albumArtist, onPlay }, ref) => {
+  ({ song, albumTitle, albumArtist, previewUrl }, ref) => {
     const { t } = useTranslation();
     const snapPoints = useMemo(() => ['40%', '70%'], []);
     const close = () => dismissSheetRef(ref);
@@ -214,12 +214,12 @@ const ExternalSongOptionsSheet = forwardRef<BottomSheetModal, ExternalSongOption
     const track = useExternalSongTrack(song, albumArtist);
 
     const { actions } = useSongExternalActions(song, {
-      albumTitle, albumArtist, onPlay, close,
+      albumTitle, albumArtist, previewUrl, close,
       openAlbumGet: () => downloadSheetRef.current?.present(),
       openTrackGet: () => trackDownloadSheetRef.current?.present(),
     });
 
-    const hasAnyPrimaryRow = !!onPlay || actions.length > 0;
+    const hasAnyPrimaryRow = actions.length > 0;
 
     return (
       <>

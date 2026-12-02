@@ -26,29 +26,27 @@ import {
   setSearchSourceIds,
 } from '@/features/settings/search/state';
 import type { SearchResultScope } from '@/features/search/searchLegs';
-import { } from '@/features/search/searchPolicy';
+import { findTopResult } from './searchRanking';
 import { useSearchHistory } from '@/features/search/searchHistory';
 import { entityToAlbum, entityToArtist } from '@/features/search/searchResultAdapters';
-import { usePlayingActions } from '@/features/playback/PlayingContext';
-import { useBridgePlayback } from '@/features/external-streaming/useBridgePlayback';
+import { useBridgePlaybackControls, usePlayingActions } from '@/features/playback/PlayingContext';
 import { useSongActionSheets } from '@/features/entity-actions/SongActionSheetContext';
 import { notify } from '@/components/toast';
 import { usePrefetchCovers } from '@/features/library/usePrefetchCovers';
 import { usePlayableSongResolver } from '@/features/song/usePlayableSongResolver';
-import { selectShowSourceHeaders } from '@/features/settings/appearance/state';
 import { selectActiveServer, selectActiveServerId } from '@/state/redux/selectors/serversSelectors';
 import type { SearchEntityEntry } from '@/state/redux/slices/searchHistorySlice';
 import { useMatchedNavigation } from '@/features/sources/useMatchedNavigation';
 import { useEnabledSearchSourceIds } from '@/features/sources/useSearchSourcesEnabled';
 import { useAccountSheet } from '@/features/settings/AccountSheetContext';
-import { KEYLESS_INTEGRATIONS } from '@/providers/registry/keyless';
+import { KEYLESS_INTEGRATIONS, searchRecordingIds } from '@/providers/registry/keyless';
 import type { Song } from '@/domain/entities/Song';
 
 export function useSearchScreenModel() {
   const { t } = useTranslation();
   const navigation = useNavigation<any>();
-  const { navigateToAlbum, navigateToArtist } = useMatchedNavigation();
-  const { playSong } = usePlayingActions();
+  const { navigateToAlbum, navigateToArtist } = useMatchedNavigation(true);
+  const { playRecording } = usePlayingActions();
   const { resolvePlayableSong } = usePlayableSongResolver();
   const { openSongOptions } = useSongActionSheets();
   const { openAccountSheet } = useAccountSheet();
@@ -56,15 +54,15 @@ export function useSearchScreenModel() {
   // Sources the user has turned on FOR SEARCH — independent of Home/discovery
   // enablement. Nothing here is ever implied by a Home toggle.
   const enabledSearchSourceIds = useEnabledSearchSourceIds();
-  const showSourceHeaders = useSelector(selectShowSourceHeaders);
   const username = useSelector(selectActiveServer)?.username;
   const activeServerId = useSelector(selectActiveServerId);
-  const { cancel: cancelBridgePlayback, enabled: bridgeEnabled, pending: bridgePending, play: playBridge } = useBridgePlayback(activeServerId);
+  const bridge = useBridgePlaybackControls();
 
   const history = useSearchHistory(activeServerId ?? undefined);
   const { searchResults, handleSearchWithFilters, clearSearch, isLoading, hasError, degraded, sourceStatuses, retrySource } = useSearch();
 
   const [query, setQuery] = useState('');
+  const [resultType, setResultType] = useState<SearchResult['type'] | 'all'>('all');
   const [hasSearched, setHasSearched] = useState(false);
   // External requests still require each source's Search use to be enabled.
   // The filters live in settings, not here. As local state they were forgotten
@@ -133,7 +131,6 @@ export function useSearchScreenModel() {
    * forget it.
    */
   const exitSearch = useCallback(() => {
-    cancelBridgePlayback();
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     searchInputRef.current?.blur();
     Keyboard.dismiss();
@@ -141,7 +138,7 @@ export function useSearchScreenModel() {
     clearSearch();
     setHasSearched(false);
     setIsSearchingState(false);
-  }, [cancelBridgePlayback, clearSearch]);
+  }, [clearSearch]);
 
   // Android's back gesture leaves the search state before it leaves the tab,
   // the same way it closes a sheet first. Registered only while searching, so
@@ -199,7 +196,6 @@ export function useSearchScreenModel() {
   };
 
   const clearQuery = () => {
-    cancelBridgePlayback();
     setQuery('');
     clearSearch();
     setHasSearched(false);
@@ -223,30 +219,19 @@ export function useSearchScreenModel() {
     return provider?.capabilities['catalogue.song']?.(id) ?? null;
   };
 
-  const handleRecentSongPress = async (entity: SearchEntityEntry) => {
-    try {
-      if (entity.source === 'external') {
-        const song = await resolveExternalSong(entity.externalSource, entity.id);
-        if (song) openSongOptions(song);
-        else notify.error(t('common.songDetailsError'));
-        return;
-      }
-      cancelBridgePlayback();
-      const resolved = await resolvePlayableSong(entity.id);
-      if (resolved) await playSong(resolved.song);
-      else notify.error(t('common.playbackError'));
-    } catch {
-      notify.error(t('common.playbackError'));
-    }
-  };
-
   // Recent entities navigate straight to the item — no round-trip through search.
   const handleRecentEntityPress = (entity: SearchEntityEntry) => {
     Keyboard.dismiss();
     history.recordEntity(entity);
 
     if (entity.type === 'song') {
-      void handleRecentSongPress(entity);
+      void playRecording({
+        key: `${entity.externalSource ?? entity.source}:${entity.id}`,
+        recordingIds: entity.source === 'external' ? searchRecordingIds(entity.externalSource, entity.id, entity.externalIds) : undefined,
+        loadSong: async () => entity.source === 'external'
+          ? resolveExternalSong(entity.externalSource, entity.id)
+          : (await resolvePlayableSong(entity.id))?.song ?? null,
+      });
       return;
     }
     if (entity.type === 'album') {
@@ -269,26 +254,15 @@ export function useSearchScreenModel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query]);
 
-  const onSongPress = async (result: SearchResult) => {
+  const onSongPress = (result: SearchResult) => {
     selectResult(result);
-    try {
-      if (result.source === 'external') {
-        const song = result.song ?? await resolveExternalSong(result.externalSource, result.id);
-        if (song) openSongOptions(song);
-        else notify.error(t('common.songDetailsError'));
-        return;
-      }
-      // `SearchResult.song` is never populated for a library match any more
-      // (it would need a credentialled stream URL nobody has asked for yet),
-      // so this always resolves by id, same as any result that arrives
-      // without one.
-      cancelBridgePlayback();
-      const resolved = await resolvePlayableSong(result.id);
-      if (resolved) await playSong(resolved.song);
-      else notify.error(t('common.playbackError'));
-    } catch {
-      notify.error(t('common.playbackError'));
-    }
+    void playRecording({
+      key: `${result.externalSource ?? result.source}:${result.id}`,
+      recordingIds: result.source === 'external' ? searchRecordingIds(result.externalSource, result.id, result.externalIds) : undefined,
+      loadSong: async () => result.source === 'external'
+        ? result.song ?? await resolveExternalSong(result.externalSource, result.id)
+        : (await resolvePlayableSong(result.id))?.song ?? null,
+    });
   };
 
   const onSongOptions = async (result: SearchResult) => {
@@ -308,46 +282,25 @@ export function useSearchScreenModel() {
   };
 
   const bridgePlayFor = (result: SearchResult) => {
-    if (!bridgeEnabled || result.source !== 'external' || result.type !== 'song') return undefined;
-    const key = `${result.externalSource}:${result.id}`;
-    const pending = bridgePending?.key === key ? bridgePending : null;
+    if (!bridge || result.type !== 'song') return undefined;
+    const key = `${result.externalSource ?? result.source}:${result.id}`;
+    const pending = bridge.pending?.key === key ? bridge.pending : null;
     return {
       pending,
-      cancel: cancelBridgePlayback,
-      play: () => {
-        selectResult(result);
-        void playBridge(key, async () => result.song ?? await resolveExternalSong(result.externalSource, result.id));
-      },
+      cancel: bridge.cancel,
+      play: () => onSongPress(result),
     };
   };
 
-  // Keep provenance-labelled sections independent in the combined view.
-  const showLibraryResults = resultScope !== 'other';
-  const showExternalResults = resultScope !== 'library';
-  const libraryResults = useMemo(
-    () => (showLibraryResults ? searchResults.filter(r => r.source === 'local') : []),
-    [searchResults, showLibraryResults]
-  );
-
-  // Group external results by their source so each gets its own labelled,
-  // provenance-tagged section — never merged into one undifferentiated list,
-  // and never merged with the library results above.
-  const externalResultsBySource = useMemo(() => {
-    const groups = new Map<string, SearchResult[]>();
-    if (!showExternalResults) return groups;
-    for (const id of selectedSourceIds) {
-      const status = sourceStatuses[id];
-      if (status === 'pending' || status === 'failed') groups.set(id, []);
-    }
-    for (const r of searchResults) {
-      if (r.source !== 'external' || !r.externalSource) continue;
-      const existing = groups.get(r.externalSource);
-      if (existing) existing.push(r);
-      else groups.set(r.externalSource, [r]);
-    }
-    return new Map([...groups.entries()].sort(([a], [b]) =>
-      selectedSourceIds.indexOf(a) - selectedSourceIds.indexOf(b)));
-  }, [searchResults, showExternalResults, selectedSourceIds, sourceStatuses]);
+  const results = useMemo(() => resultType === 'all'
+    ? searchResults : searchResults.filter(result => result.type === resultType), [resultType, searchResults]);
+  const topResult = useMemo(() => resultType === 'all'
+    ? findTopResult(results, query) : undefined, [query, resultType, results]);
+  const failedSources = Object.keys(sourceStatuses).filter(id => sourceStatuses[id] === 'failed');
+  const retry = () => {
+    if (hasError || degraded) runSearch(query);
+    else failedSources.forEach(retrySource);
+  };
 
   const coversToPrefetch = useMemo(() => searchResults.slice(0, 18).map(r => r.cover), [searchResults]);
   usePrefetchCovers(coversToPrefetch, 'thumb');
@@ -369,7 +322,7 @@ export function useSearchScreenModel() {
   }, [dispatch, selectedEntityTypes]);
 
   const noResultsForScope = query.trim() !== '' && hasSearched && !isLoading
-    && libraryResults.length === 0 && externalResultsBySource.size === 0;
+    && results.length === 0 && failedSources.length === 0 && !hasError && !degraded;
 
   return {
     // navigation / identity
@@ -381,15 +334,18 @@ export function useSearchScreenModel() {
     // scope / filters
     resultScope, setResultScope, enabledSearchSourceIds,
     selectedSourceIds, selectedEntityTypes, toggleFilterSource, toggleFilterEntityType,
-    showLibraryResults, showExternalResults, showSourceHeaders,
+    resultType, setResultType,
     // results
     hasSearched, isLoading, hasError, degraded,
-    libraryResults, externalResultsBySource, noResultsForScope, sourceStatuses, retrySource,
+    results, topResult, noResultsForScope, failedSources, retry,
     // history
     recentQueries: history.recentQueries,
     recentEntities: history.recentEntities,
     onRecentQueryPress: handleRecentPress,
     onRecentEntityPress: handleRecentEntityPress,
+    onRecentSongOptions: (entity: SearchEntityEntry) => void onSongOptions({
+      ...entity, subtext: entity.subtitle, isDownloaded: false,
+    }),
     onRemoveRecent: history.removeEntry,
     onClearRecent: history.clear,
     // result actions

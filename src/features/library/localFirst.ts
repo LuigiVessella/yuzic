@@ -32,7 +32,8 @@ import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
 import type { Song } from '@/domain/entities/Song';
 import type { ExternalIds } from '@/domain/identity/ExternalIds';
-import { ID_FIELDS as MATCH_ID_FIELDS, normalizeName, conflictingMbid } from '@/domain/identity/matching';
+import type { RecommendationCandidate } from '@/domain/playback/RecommendationCandidate';
+import { ID_FIELDS as MATCH_ID_FIELDS, normalizeName, conflictingMbid, sharedCatalogueId } from '@/domain/identity/matching';
 
 /**
  * Identifier fields that can carry an exact match, strongest first.
@@ -52,14 +53,14 @@ interface Indexed<T> {
  *  name pair the fallback compares (an artist has no secondary). */
 interface Subject {
   externalIds: ExternalIds;
-  primary: string;
+  primary?: string;
   secondary?: string;
 }
 
 /** One kind's index: an entry per identifier value, plus one per name pair. */
 interface EntityIndex<T> {
   readonly size: number;
-  find(subject: Subject): T | null;
+  find(subject: Subject, requireUniqueName?: boolean, prefer?: (item: T) => boolean): T | null;
 }
 
 /**
@@ -78,7 +79,9 @@ function buildIndex<T>(
   read: (item: T) => { externalIds: ExternalIds; primary: string; secondary?: string }
 ): EntityIndex<T> {
   const byId = new Map<string, Indexed<T>>();
+  const copiesById = new Map<string, Indexed<T>[]>();
   const byName = new Map<string, T>();
+  const nonUniqueNames = new Set<string>();
 
   for (const item of items) {
     const { externalIds, primary, secondary } = read(item);
@@ -86,21 +89,27 @@ function buildIndex<T>(
       const value = externalIds[field];
       if (!value) continue;
       const key = `${field}:${value}`;
-      // First writer wins: a library that somehow holds the same identifier
-      // twice keeps the earlier record rather than flipping between them.
-      if (!byId.has(key)) byId.set(key, { entity: item, mbidType: externalIds.mbidType });
+      const entry = { entity: item, mbidType: externalIds.mbidType };
+      if (!byId.has(key)) byId.set(key, entry);
+      else {
+        const copies = copiesById.get(key);
+        if (copies) copies.push(entry);
+        else copiesById.set(key, [entry]);
+      }
     }
     const key = nameKeyOf(primary, secondary);
     if (!byName.has(key)) byName.set(key, item);
+    else nonUniqueNames.add(key);
   }
 
   return {
     size: items.length,
-    find(subject: Subject): T | null {
+    find(subject: Subject, requireUniqueName = false, prefer?: (item: T) => boolean): T | null {
       for (const field of ID_FIELDS) {
         const value = subject.externalIds[field];
         if (!value) continue;
-        const hit = byId.get(`${field}:${value}`);
+        const key = `${field}:${value}`;
+        const hit = byId.get(key);
         if (!hit) continue;
         // A release id and a release-group id are different things; comparing
         // them is how an album gets matched to its own boxed set.
@@ -110,9 +119,18 @@ function buildIndex<T>(
           hit.mbidType &&
           subject.externalIds.mbidType !== hit.mbidType
         ) continue;
+        const copies = copiesById.get(key);
+        if (prefer && copies && !prefer(hit.entity)) {
+          const copy = copies.find(({ entity }) =>
+            !conflictingRecordingIds(subject.externalIds, read(entity).externalIds) && prefer(entity));
+          if (copy) return copy.entity;
+        }
         return hit.entity;
       }
-      const candidate = byName.get(nameKeyOf(subject.primary, subject.secondary));
+      if (subject.primary === undefined) return null;
+      const nameKey = nameKeyOf(subject.primary, subject.secondary);
+      if (requireUniqueName && nonUniqueNames.has(nameKey)) return null;
+      const candidate = byName.get(nameKey);
       return candidate && !conflictingMbid(subject.externalIds, read(candidate).externalIds) ? candidate : null;
     },
   };
@@ -122,6 +140,44 @@ export interface LibraryIndex {
   songs: EntityIndex<Song>;
   albums: EntityIndex<Album>;
   artists: EntityIndex<Artist>;
+}
+
+function conflictingRecordingIds(a: ExternalIds, b: ExternalIds): boolean {
+  return conflictingMbid(a, b) || Boolean(a.isrc && b.isrc && a.isrc !== b.isrc);
+}
+
+export function localSongByRecordingId(index: LibraryIndex, ids: ExternalIds, prefer?: (song: Song) => boolean) {
+  const song = index.songs.find({ externalIds: ids }, true, prefer);
+  return song && !conflictingRecordingIds(ids, song.externalIds) ? song : null;
+}
+
+/** A weak recommendation match has to identify one edition in the library. */
+export function matchRecommendedSong(index: LibraryIndex, candidate: Pick<RecommendationCandidate,
+  'recordingIds' | 'title' | 'artist' | 'album' | 'durationSeconds' | 'version'>, prefer?: (song: Song) => boolean) {
+  const subject = {
+    externalIds: candidate.recordingIds,
+    primary: candidate.title,
+    secondary: candidate.artist,
+  };
+  const match = index.songs.find(subject, true, prefer);
+  if (!match) return { song: null, ambiguous: Boolean(index.songs.find({ ...subject, externalIds: {} })) };
+  if (candidate.recordingIds.mbid && candidate.recordingIds.mbid === match.externalIds.mbid) {
+    return { song: match, ambiguous: false };
+  }
+  if (conflictingRecordingIds(candidate.recordingIds, match.externalIds)) return { song: null, ambiguous: true };
+  if ((candidate.recordingIds.isrc && candidate.recordingIds.isrc === match.externalIds.isrc) ||
+    sharedCatalogueId(candidate.recordingIds, match.externalIds)) {
+    return { song: match, ambiguous: false };
+  }
+  const wrongDuration = candidate.durationSeconds && match.durationSeconds &&
+    Math.abs(candidate.durationSeconds - match.durationSeconds) > 5;
+  const wrongName = normalizeName(candidate.title) !== normalizeName(match.title) ||
+    normalizeName(candidate.artist) !== normalizeName(match.artist.name);
+  const wrongAlbum = candidate.album && match.album.title &&
+    normalizeName(candidate.album) !== normalizeName(match.album.title);
+  return wrongDuration || wrongName || wrongAlbum || candidate.version
+    ? { song: null, ambiguous: true }
+    : { song: match, ambiguous: false };
 }
 
 /** Builds the three indexes. Pure — the hook below memoises it; tests call it
@@ -161,13 +217,16 @@ const isExternal = (entity: { provenance: { origin: string } }): boolean =>
  * of your own track is a question with a misleading answer (it would match
  * itself), so callers get null and keep what they had.
  */
-export function localSong(index: LibraryIndex, song: Song): Song | null {
+export function localSong(index: LibraryIndex, song: Song, prefer?: (song: Song) => boolean): Song | null {
   if (!isExternal(song)) return null;
-  return index.songs.find({
-    externalIds: song.externalIds,
-    primary: song.title,
-    secondary: song.artist.name,
-  });
+  return matchRecommendedSong(index, {
+    recordingIds: song.externalIds,
+    title: song.title,
+    artist: song.artist.name,
+    album: song.album.title,
+    // Some catalogue tracks carry the duration of the clip, e.g. Deezer's 30s.
+    durationSeconds: song.contentKind === 'preview' && song.durationSeconds <= 30 ? undefined : song.durationSeconds,
+  }, prefer).song;
 }
 
 export function localAlbum(index: LibraryIndex, album: Album): Album | null {

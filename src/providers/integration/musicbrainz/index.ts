@@ -13,6 +13,7 @@ const HEADERS = {
  * and release lookups alike — because the limit is per client, not per feature.
  */
 const MUSICBRAINZ_MIN_INTERVAL_MS = 1100;
+const PUBLIC_BUSY_COOLDOWN_MS = 15_000;
 
 /** Where a MusicBrainz server of your own is, when you run one. */
 type MusicbrainzConfig = { serverUrl?: string };
@@ -43,6 +44,7 @@ export type MbReleaseGroup = {
   'primary-type'?: string;
   'secondary-types'?: string[];
   'first-release-date'?: string;
+  'cover-art-archive'?: { front?: boolean };
   'artist-credit'?: { name?: string; artist: { id?: string; name: string } }[];
 };
 
@@ -53,7 +55,7 @@ export type MbTrack = {
   position: number;
   discNumber?: number;
   recording?: { id: string };
-  'artist-credit'?: { name?: string; artist: { id?: string; name: string } }[];
+  'artist-credit'?: { name?: string; joinphrase?: string; artist: { id?: string; name: string } }[];
 };
 
 export type MbRecording = {
@@ -61,7 +63,10 @@ export type MbRecording = {
   title: string;
   length?: number | null;
   'artist-credit'?: MbTrack['artist-credit'];
-  releases?: { 'release-group'?: MbReleaseGroup }[];
+  disambiguation?: string;
+  video?: boolean;
+  isrcs?: string[];
+  releases?: { title?: string; 'release-group'?: MbReleaseGroup }[];
 };
 
 type MbRelease = {
@@ -99,10 +104,24 @@ export function createMusicbrainzClient(config: MusicbrainzConfig = {}) {
   const spaced: <T>(run: () => Promise<T>, signal?: AbortSignal) => Promise<T> = custom
     ? run => run()
     : createRateLimiter(MUSICBRAINZ_MIN_INTERVAL_MS);
+  const creditSearchCache = new Map<string, { rows: MbRecording[]; complete: boolean; expiresAt: number }>();
+  type CreditSearchResult = { count?: number; recordings?: MbRecording[] };
+  const creditSearchInflight = new Map<string, Promise<CreditSearchResult>>();
+  let busyUntil = 0;
 
   async function mb<T>(path: string, signal?: AbortSignal): Promise<T> {
     return spaced(async () => {
+      if (busyUntil > Date.now()) throw new Error('MusicBrainz 503: cooldown');
       const res = await fetchWithTimeout(`${base}${path}`, { headers: HEADERS, ...(signal ? { signal } : {}) });
+      if (res.status === 503) {
+        const retryAfter = Number(res.headers?.get?.('Retry-After'));
+        const retryMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? retryAfter * 1000
+          : PUBLIC_BUSY_COOLDOWN_MS;
+        const jitter = !custom ? Math.floor(Math.random() * 1000) : 0;
+        if (!custom) busyUntil = Date.now() + retryMs + jitter;
+        throw new Error(`MusicBrainz 503: ${path}`);
+      }
       if (!res.ok) throw new Error(`MusicBrainz ${res.status}: ${path}`);
       return res.json() as Promise<T>;
     }, signal);
@@ -157,6 +176,38 @@ export function createMusicbrainzClient(config: MusicbrainzConfig = {}) {
     return data.recordings ?? [];
   }
 
+  async function searchRecordingCredit(title: string, artist: string, signal: AbortSignal) {
+    const escape = (part: string) => part.replace(/["\\]/g, '\\$&');
+    const artistFilter = artist ? ` AND artist:"${escape(artist)}"` : '';
+    const query = encodeURIComponent(`recording:"${escape(title)}"${artistFilter}`);
+    const cached = creditSearchCache.get(query);
+    if (!signal.aborted && cached && cached.expiresAt > Date.now()) return cached;
+    if (signal.aborted) throw new Error('MusicBrainz request aborted');
+    const inflight = creditSearchInflight.get(query);
+    const resultPromise = inflight ?? mb<{ count?: number; recordings?: MbRecording[] }>(
+      `/recording?query=${query}&limit=12&fmt=json`,
+      signal,
+    );
+    if (!inflight) creditSearchInflight.set(query, resultPromise);
+    let result: CreditSearchResult;
+    try {
+      result = await resultPromise;
+    } finally {
+      creditSearchInflight.delete(query);
+    }
+    const rows = result.recordings ?? [];
+    const entry = { rows, complete: typeof result.count === 'number' && result.count <= rows.length, expiresAt: Date.now() + 15 * 60_000 };
+    if (!signal.aborted) {
+      creditSearchCache.delete(query);
+      creditSearchCache.set(query, entry);
+      if (creditSearchCache.size > 16) {
+        const oldest = creditSearchCache.keys().next().value;
+        if (oldest) creditSearchCache.delete(oldest);
+      }
+    }
+    return entry;
+  }
+
   async function getRecording(mbid: string): Promise<MbRecording> {
     return mb<MbRecording>(`/recording/${encodeURIComponent(mbid)}?inc=artist-credits+releases&fmt=json`);
   }
@@ -200,6 +251,7 @@ export function createMusicbrainzClient(config: MusicbrainzConfig = {}) {
     searchReleaseGroup,
     searchReleaseGroupByTitle,
     searchRecordingByTitle,
+    searchRecordingCredit,
     getRecording,
     getArtistWithReleases,
     getReleaseGroup,
@@ -219,6 +271,7 @@ export const {
   searchReleaseGroup,
   searchReleaseGroupByTitle,
   searchRecordingByTitle,
+  searchRecordingCredit,
   getRecording,
   getArtistWithReleases,
   getReleaseGroup,

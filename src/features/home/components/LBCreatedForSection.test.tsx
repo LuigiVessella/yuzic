@@ -8,7 +8,10 @@ import type { Song } from '@/domain/entities/Song';
 
 const mockLocalCopies = new Map<string, Song>();
 const mockPlaySongs = jest.fn().mockResolvedValue(undefined);
-const mockOpenOptions = jest.fn();
+const mockPlayRecording = jest.fn();
+jest.mock('@/features/entity-actions/SongActionSheetContext', () => ({
+  useSongActionSheets: () => ({ openSongOptions: jest.fn() }),
+}));
 
 jest.mock('@/features/library/useLocalFirst', () => ({
   useLocalFirst: () => ({
@@ -40,12 +43,9 @@ jest.mock('@/features/theme/useRadius', () => ({
 }));
 
 jest.mock('@/features/playback/PlayingContext', () => ({
-  usePlayingActions: () => ({ playSongInCollection: jest.fn(), playSongs: mockPlaySongs }),
+  usePlayingActions: () => ({ playSongs: mockPlaySongs, playRecording: mockPlayRecording }),
 }));
 
-jest.mock('@/features/entity-actions/SongActionSheetContext', () => ({
-  useSongActionSheets: () => ({ openSongOptions: mockOpenOptions }),
-}));
 
 jest.mock('@/features/offline/DownloadContext', () => ({
   useDownloadState: () => ({ isTrackDownloaded: () => false }),
@@ -149,7 +149,7 @@ describe('LBCreatedForSection', () => {
     mockUseQuery.mockReset();
     mockLocalCopies.clear();
     mockPlaySongs.mockClear();
-    mockOpenOptions.mockClear();
+    mockPlayRecording.mockClear();
   });
 
   it('plays only library copies, keeping the tapped song after missing entries', async () => {
@@ -166,7 +166,7 @@ describe('LBCreatedForSection', () => {
     mockUseQuery.mockReturnValue({ data: [sampleTrack], isLoading: false });
     const view = await renderWithStore(<LBCreatedForSection sectionKey="mix" mixType="daily-jams" />);
     await fireEvent.press(view.getByText('Song One'));
-    expect(mockOpenOptions).toHaveBeenCalledWith(sampleTrack);
+    expect(mockPlayRecording).toHaveBeenCalledWith(sampleTrack);
     expect(mockPlaySongs).not.toHaveBeenCalled();
   });
 

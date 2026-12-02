@@ -2,102 +2,121 @@ import type { ExternalIds } from '@/domain/identity/ExternalIds';
 import type { CoverSource } from '@/domain/entities/Cover';
 import type { Song } from '@/domain/entities/Song';
 import type { ReleaseType } from '@/domain/entities/Album';
-
-/**
- * Ordering and de-duplication of search results.
- *
- * Split out of SearchContext because this decides what a user actually sees on
- * the most-used screen in the app: results arrive from three places at once
- * (the on-device index, the server, Deezer) and the same record often comes
- * back from more than one.
- */
+import { musicMatch, type MusicIdentity } from '@/domain/identity/musicIdentity';
 
 export interface SearchResult {
   id: string;
   title: string;
   subtext: string;
-  /** Album artist; may differ from the displayed subtitle (MusicBrainz shows a year). */
   artistName?: string;
+  albumTitle?: string;
+  durationSeconds?: number;
   cover: CoverSource;
-  type: 'song' | 'album' | 'artist' | 'playlist';
+  type: MusicIdentity['kind'];
   source: 'local' | 'external';
-  /** Which integration supplied it, as an opaque provider id. */
   externalSource?: string;
-  /**
-   * The ids the entity itself carries, in the domain's own shape rather than a
-   * restatement of it. An artist's ids are not among them: they belong to the
-   * artist, and the one consumer that needs them (acquisition matching) reads
-   * them off the artist reference on a domain album, not off a search row.
-   */
   externalIds?: ExternalIds;
   releaseType?: ReleaseType;
   isDownloaded: boolean;
   song?: Song;
+  /** First displayed identity, stable across progressive publications. */
+  rowKey?: string;
+  /** Candidate metadata, without the temporary audio resource. */
+  identities?: MusicIdentity[];
 }
 
-/** Identity of a result: the same id from the library and from Deezer are
- * different results, and a song and an album may share an id. */
 export const resultKey = (result: SearchResult) =>
-  `${result.source}:${result.externalSource ?? ''}:${result.type}:${result.id}`;
+  result.rowKey ?? `${result.source}:${result.externalSource ?? ''}:${result.type}:${result.id}`;
 
-const sourceRank = (source: SearchResult['source']) => (source === 'local' ? 1 : 2);
+function identity(result: SearchResult): MusicIdentity {
+  return {
+    key: resultKey(result),
+    kind: result.type,
+    origin: result.externalSource ?? result.source,
+    ids: result.externalIds,
+    title: result.title,
+    artist: result.artistName ?? (result.type === 'song' ? result.song?.artist.name ?? result.subtext : undefined),
+    album: result.albumTitle ?? result.song?.album.title,
+    durationSeconds: result.durationSeconds,
+    releaseType: result.releaseType,
+  };
+}
 
-const typeRank = (type: SearchResult['type']) =>
-  type === 'song' ? 1 : type === 'album' ? 2 : type === 'artist' ? 3 : 4;
+function merge(primary: SearchResult, extra: SearchResult, identities: MusicIdentity[]): SearchResult {
+  const useExtra = (extra.source === 'local' && primary.source !== 'local') ||
+    (extra.isDownloaded && !primary.isDownloaded);
+  const preferred = useExtra ? extra : primary;
+  const other = useExtra ? primary : extra;
+  return {
+    ...preferred,
+    rowKey: resultKey(primary),
+    identities,
+    artistName: preferred.artistName || other.artistName,
+    albumTitle: preferred.albumTitle || other.albumTitle,
+    durationSeconds: preferred.durationSeconds || other.durationSeconds,
+    subtext: preferred.subtext || other.subtext,
+    cover: preferred.cover.kind === 'none' ? other.cover : preferred.cover,
+    externalIds: { ...other.externalIds, ...preferred.externalIds },
+  };
+}
 
-/**
- * Collapses duplicates, keeping the downloaded copy when one exists — an
- * offline-playable result is strictly more useful than the same record without
- * a local file.
- */
 export function dedupeResults(results: SearchResult[]): SearchResult[] {
-  const byKey = new Map<string, SearchResult>();
+  const groups: SearchResult[] = [];
+  const evidence: MusicIdentity[][] = [];
   for (const result of results) {
-    const key = resultKey(result);
-    const existing = byKey.get(key);
-    if (!existing || (!existing.isDownloaded && result.isDownloaded)) {
-      byKey.set(key, result);
+    const incoming = result.identities ?? [identity(result)];
+    const exact = evidence.findIndex(group => incoming.some(candidate => group.some(item => item.key === candidate.key)));
+    const compatible = exact < 0 ? evidence.flatMap((group, index) =>
+      incoming.every(candidate => group.every(item => musicMatch(candidate, item))) ? [index] : []) : [];
+    const index = exact >= 0 ? exact : compatible.length === 1 ? compatible[0] : -1;
+    if (index < 0) {
+      groups.push(result);
+      evidence.push(incoming);
+      continue;
     }
+    evidence[index] = [...new Map([...evidence[index], ...incoming].map(item => [item.key, item])).values()];
+    groups[index] = merge(groups[index], result, evidence[index]);
   }
-  return [...byKey.values()];
+  return groups;
 }
 
-/**
- * Ranks results by, in order: what the user owns (library before Deezer, then
- * downloaded before streamed), how well the title answers what they typed
- * (exact, then containing), and only then a stable type and alphabetical
- * ordering so equal results don't shuffle between keystrokes.
- */
-export function compareResults(
-  a: SearchResult,
-  b: SearchResult,
-  lowerQuery: string
-): number {
-  const sourceDiff = sourceRank(a.source) - sourceRank(b.source);
-  if (sourceDiff !== 0) return sourceDiff;
+export const searchText = (value: string) =>
+  value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-  if (a.isDownloaded !== b.isDownloaded) return a.isDownloaded ? -1 : 1;
-
-  const aTitle = a.title.toLowerCase();
-  const bTitle = b.title.toLowerCase();
-
-  const aExact = aTitle === lowerQuery;
-  const bExact = bTitle === lowerQuery;
-  if (aExact !== bExact) return aExact ? -1 : 1;
-
-  const aContains = aTitle.includes(lowerQuery);
-  const bContains = bTitle.includes(lowerQuery);
-  if (aContains !== bContains) return aContains ? -1 : 1;
-
-  const typeDiff = typeRank(a.type) - typeRank(b.type);
-  if (typeDiff !== 0) return typeDiff;
-
-  return aTitle.localeCompare(bTitle);
+function relevance(result: SearchResult, query: string): number {
+  if (!query) return 0;
+  const title = searchText(result.title);
+  const credits = searchText(result.artistName ?? result.subtext);
+  if (result.type === 'artist' && title === query) return 6;
+  if (result.type === 'song' && credits === query) return 5;
+  if (title === query) return 4;
+  const terms = query.split(' ');
+  if (terms.every(term => `${title} ${credits}`.includes(term))) return title.includes(query) ? 3 : 2;
+  return terms.some(term => title.includes(term)) ? 1 : 0;
 }
 
-export function dedupeAndSort(
-  results: SearchResult[],
-  lowerQuery: string
-): SearchResult[] {
-  return dedupeResults(results).sort((a, b) => compareResults(a, b, lowerQuery));
+const typeRank = { song: 0, album: 1, artist: 2, playlist: 3 };
+
+export function compareResults(a: SearchResult, b: SearchResult, query: string): number {
+  return relevance(b, query) - relevance(a, query) ||
+    typeRank[a.type] - typeRank[b.type] ||
+    Number(a.source !== 'local') - Number(b.source !== 'local') ||
+    Number(b.isDownloaded) - Number(a.isDownloaded) ||
+    a.title.localeCompare(b.title) || resultKey(a).localeCompare(resultKey(b));
+}
+
+export function dedupeAndSort(results: SearchResult[], query: string): SearchResult[] {
+  const normalized = searchText(query);
+  return dedupeResults(results).sort((a, b) => compareResults(a, b, normalized));
+}
+
+export function findTopResult(results: SearchResult[], query: string): SearchResult | undefined {
+  const text = searchText(query);
+  if (!text) return undefined;
+  const exact = results.filter(result => searchText(result.title) === text);
+  const artists = exact.filter(result => result.type === 'artist');
+  if (artists.length === 1) return artists[0];
+  const ownedArtists = artists.filter(result => result.source === 'local');
+  if (ownedArtists.length === 1) return ownedArtists[0];
+  return exact.length === 1 ? exact[0] : undefined;
 }

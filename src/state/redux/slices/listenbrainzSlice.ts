@@ -16,6 +16,9 @@ export interface PerServerListenBrainzState {
   /** Now-playing follows scrobble — a user who opts out of the finished
    * listen never wanted the in-progress broadcast either. */
   scrobbleEnabled: boolean;
+  /** Separate consent for authenticated ListenBrainz metadata lookups.
+   * It never enables direct scrobbling. */
+  metadataLookupEnabled: boolean;
 }
 
 interface ListenBrainzState {
@@ -26,6 +29,7 @@ const defaultPerServer: PerServerListenBrainzState = {
   username: '',
   isAuthenticated: false,
   scrobbleEnabled: false,
+  metadataLookupEnabled: false,
 };
 
 const initialState: ListenBrainzState = {
@@ -55,6 +59,9 @@ const listenbrainzSlice = createSlice({
     setScrobbleEnabled(state, action: PayloadAction<{ serverId: string; value: boolean }>) {
       getOrCreate(state, action.payload.serverId).scrobbleEnabled = action.payload.value;
     },
+    setMetadataLookupEnabled(state, action: PayloadAction<{ serverId: string; value: boolean }>) {
+      getOrCreate(state, action.payload.serverId).metadataLookupEnabled = action.payload.value;
+    },
     disconnect(state, action: PayloadAction<{ serverId: string }>) {
       const entry = getOrCreate(state, action.payload.serverId);
       entry.username = '';
@@ -79,6 +86,7 @@ export const {
   setUsername,
   setAuthenticated,
   setScrobbleEnabled,
+  setMetadataLookupEnabled,
   disconnect,
 } = listenbrainzSlice.actions;
 

@@ -1,3 +1,4 @@
+import type { RecordingReference } from './recordingReference';
 import type { PlayerBackend } from '@/features/player/backend';
 import type { MediaItem } from '@/features/player/mediaItem';
 import type { PlayableResource } from '@/features/playback/playableResource';
@@ -41,7 +42,7 @@ export interface PlaybackStarterDeps {
   toMediaItems: (resources: PlayableResource[]) => MediaItem[];
   bumpQueue: () => void;
   resetPosition: () => void;
-  loadQueue: (resources: PlayableResource[], startIndex: number) => Promise<void>;
+  loadQueue: (resources: PlayableResource[], startIndex: number, play?: boolean) => Promise<void>;
   /** Injected so an ad-hoc queue's generated context id is predictable in tests. */
   now: () => number;
 }
@@ -65,16 +66,18 @@ export function startableCollection(collection: PlayableCollection): StartableCo
 }
 
 interface PlaybackStarters {
-  playSong: (song: Song) => Promise<void>;
-  playResource: (resource: PlayableResource) => Promise<void>;
+  playSong: (song: Song, play?: boolean, source?: QueueSegmentSource, reference?: RecordingReference) => Promise<void>;
+  playResource: (resource: PlayableResource, play?: boolean, source?: QueueSegmentSource) => Promise<void>;
   playSongs: (
     songs: Song[],
-    options?: { startIndex?: number; shuffle?: boolean; contextId?: string }
+    options?: { startIndex?: number; shuffle?: boolean; contextId?: string; selection?: 'radio' | 'curated-mix' },
+    play?: boolean,
   ) => Promise<void>;
   playCollection: (
     selectedSong: Song,
     collection: StartableCollection,
-    shuffle?: boolean
+    shuffle?: boolean,
+    play?: boolean,
   ) => Promise<void>;
   appendCollection: (collection: StartableCollection, shuffle: boolean) => void;
 }
@@ -98,36 +101,39 @@ export function createPlaybackStarters(deps: PlaybackStarterDeps): PlaybackStart
   const replaceQueueWith = async (
     resources: PlayableResource[],
     index: number,
-    source: QueueSegmentSource
+    source: QueueSegmentSource,
+    play?: boolean,
   ) => {
-    deps.resetPosition();
+    const kind = resources[index]?.song.contentKind;
+    if (kind !== 'externalStream' && kind !== 'preview') deps.resetPosition();
     deps.setQueue(resources);
     deps.setSegments([{ startIndex: 0, length: resources.length, source }]);
     deps.setActive(index, resources[index]);
     deps.bumpQueue();
-    await deps.loadQueue(resources, index);
+    if (play === undefined) await deps.loadQueue(resources, index);
+    else await deps.loadQueue(resources, index, play);
   };
 
-  const playResource = async (resource: PlayableResource) => {
+  const playResource = async (resource: PlayableResource, play?: boolean, source?: QueueSegmentSource) => {
     assertPlayable([resource]);
     deps.setOriginalQueue(null);
     deps.setShuffleMode('off');
-    await replaceQueueWith([resource], 0, {
+    await replaceQueueWith([resource], 0, source ?? {
       kind: 'user',
       contextId: resource.song.localId,
       contextType: 'adhoc',
-    });
+    }, play);
   };
 
   return {
     playResource,
-    async playSong(song: Song) {
+    async playSong(song: Song, play?: boolean, source?: QueueSegmentSource, reference?: RecordingReference) {
       const resource = deps.resolvePlayableSong(song);
       if (!resource) throw new Error(`Track has no playable media URL: ${song.localId}`);
-      await playResource(resource);
+      await playResource(reference ? { ...resource, reference } : resource, play, source);
     },
 
-    async playSongs(songs, options = {}) {
+    async playSongs(songs, options = {}, play) {
       // Library rows carry no stream URL; `resolvePlayableSong` derives one
       // from the id, so this needs no per-track network call up front.
       let resources = resolveAll(songs);
@@ -156,10 +162,11 @@ export function createPlaybackStarters(deps: PlaybackStarterDeps): PlaybackStart
         kind: 'user',
         contextId: options.contextId ?? `adhoc-${deps.now()}`,
         contextType: 'adhoc',
-      });
+        ...(options.selection ? { selection: options.selection } : {}),
+      }, play);
     },
 
-    async playCollection(selectedSong, collection, shuffle = false) {
+    async playCollection(selectedSong, collection, shuffle = false, play) {
       let resources = resolveAll(collection.songs);
       if (!resources.length) {
         throw new Error(`Collection has no playable media URLs: ${collection.contextId}`);
@@ -190,7 +197,7 @@ export function createPlaybackStarters(deps: PlaybackStarterDeps): PlaybackStart
         kind: 'user',
         contextId: collection.contextId,
         contextType: collection.contextType,
-      });
+      }, play);
     },
 
     appendCollection(collection, shuffle) {

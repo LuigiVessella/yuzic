@@ -64,6 +64,7 @@ const adhocSegment = (resource: PlayableResource) => ({
   kind: 'user' as const,
   contextId: resource.song.localId,
   contextType: 'adhoc' as const,
+  selection: 'manual' as const,
 });
 
 export function createQueueController(deps: QueueControllerDeps): QueueController {

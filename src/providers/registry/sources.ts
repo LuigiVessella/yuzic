@@ -23,6 +23,7 @@ export type SourcePurpose =
   | 'artwork'
   | 'lyrics'
   | 'similarArtists'
+  | 'songRadio'
   | 'popularTracks'
   | 'previews'
   | 'recommendations'
@@ -135,6 +136,7 @@ export const SOURCE_USES: readonly SourceUse[] = [
   // Similar artists are shown as one row per source, never merged, so this
   // order is only the order of the rows.
   sourceUse('listenbrainz', 'similarArtists'),
+  sourceUse('listenbrainz', 'songRadio'),
   sourceUse('lastfm', 'similarArtists'),
   sourceUse('deezer', 'similarArtists'),
   sourceUse('deezer', 'popularTracks'),
@@ -195,7 +197,7 @@ export const searchUseOf = (source: SourceId): SourceUseId => `${source}.search`
 /** The purposes on each settings screen, in screen order. */
 export const SOURCE_SCREENS: Readonly<Record<'metadata' | 'pages' | 'search', readonly SourcePurpose[]>> = {
   metadata: ['artistInfo', 'artwork', 'lyrics'],
-  pages: ['similarArtists', 'popularTracks', 'previews', 'recommendations'],
+  pages: ['similarArtists', 'songRadio', 'popularTracks', 'previews', 'recommendations'],
   search: ['search'],
 };
 

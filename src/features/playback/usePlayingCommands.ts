@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useStore } from 'react-redux';
 
 import { notify } from '@/components/toast';
 import type { Song } from '@/domain/entities/Song';
+import { autoplayTrace } from '@/features/diagnostics/autoplay';
 import { getBackend } from '@/features/player/activeBackend';
 import { usePlaybackSink } from '@/features/player/PlaybackSinkContext';
 import { ownsPlayback } from '@/features/player/playbackSink';
-import { setPlaybackSpeedForProfile } from '@/features/settings/playback/state';
-import type { PlaybackSession } from './playbackSession';
+import { selectAutoplayEnabled, selectExternalAutoplayEnabled, setPlaybackSpeedForProfile } from '@/features/settings/playback/state';
+import { selectActiveServer } from '@/state/redux/selectors/serversSelectors';
+import type { RootState } from '@/state/redux/store';
+import type { PlaybackIntent, PlaybackSession } from './playbackSession';
 import { createPlaybackStarters, startableCollection } from './playbackStarters';
-import { playableOnly, type PlayableResource } from './playableResource';
+import { recordingReference, type RecordingReference } from './recordingReference';
+import type { QueueSegmentSource, SingleTrackContext } from './playingQueue';
+import type { PlayableResource } from './playableResource';
 import { backendRepeatMode, clampVolume, nextRepeatMode } from './playingPolicies';
 import type { PlayingActionsType } from './playingTypes';
 import { createQueueController } from './queueController';
@@ -39,16 +44,20 @@ export function usePlayingCommands(
   session: PlaybackSession,
   resources: PlaybackResources,
   services: PlaybackServices,
-  engine: PlaybackEngine
-): PlayingActionsType {
+  engine: PlaybackEngine,
+  playPending: (occurrenceId?: string) => void,
+  cancelContinuation: PlayingActionsType['cancelContinuation'],
+): Omit<PlayingActionsType, 'playRecording'> {
   const { t } = useTranslation();
   const dispatch = useDispatch();
-  const { sink, sinkPause, sinkResume, sinkSeek, sinkSkipTo, jukeboxState } = usePlaybackSink();
+  const store = useStore<RootState>();
+  const { sink, subscribeOutputChange, sinkPause, sinkResume, sinkSeek, sinkSkipTo, jukeboxState } = usePlaybackSink();
+  useEffect(() => subscribeOutputChange?.(session.invalidatePlaybackIntent), [session, subscribeOutputChange]);
   const sinkRef = useLatestRef(sink);
   const jukeboxPosition = useLatestRef(jukeboxState?.positionSeconds ?? 0);
   const { api, buildItem, toMediaItems, resolve, resolvePlayableSong } = resources;
   const { resetLastScrobbled, persistence } = services;
-  const { loadQueueRef, scrobbleOutgoing, autoplay, retryConnection, clearConnectionRetry } = engine;
+  const { loadQueueRef, scrobbleOutgoing, autoplay, retryConnection, clearConnectionRetry, checkpointPreview } = engine;
 
   const starters = useMemo(() => createPlaybackStarters({
     resetPosition: () => persistence.current.persistPosition(0, { force: true }),
@@ -63,12 +72,17 @@ export function usePlayingCommands(
     resolvePlayableSong: song => resolve.current(song),
     toMediaItems,
     bumpQueue: session.bumpQueue,
-    loadQueue: (queue, startIndex) => {
+    loadQueue: (queue, startIndex, play) => {
+      session.markQueueReplaced();
       clearConnectionRetry();
-      return loadQueueRef.current(queue, startIndex);
+      if (queue[startIndex]?.song.contentKind !== 'preview') {
+        if (!autoplay.hasRadio()) autoplay.clearRadio();
+        if (!autoplay.hasSingle()) autoplay.clearSingle();
+      }
+      return loadQueueRef.current(queue, startIndex, play);
     },
     now: Date.now,
-  }), [clearConnectionRetry, loadQueueRef, resolve, session, toMediaItems, persistence]);
+  }), [autoplay, clearConnectionRetry, loadQueueRef, resolve, session, toMediaItems, persistence]);
 
   const transport = useMemo(() => createTransportController({
     backend: getBackend,
@@ -123,28 +137,74 @@ export function usePlayingCommands(
     injectSmartShuffleTracks: autoplay.injectSmartShuffleTracks,
   }), [autoplay, loadQueueRef, session]);
 
-  const { playSong, playSongs } = starters;
-  const playExternalResource = useCallback(async (resource: PlayableResource) => {
-    if (sinkRef.current.kind !== 'local') throw new Error('External playback requires this device');
-    await starters.playResource(resource);
-  }, [sinkRef, starters]);
+  const commitStart = useCallback((intent: PlaybackIntent, start: () => Promise<void>) =>
+    session.commitPlaybackIntent(intent, getBackend().whenTransportSettles?.(), start), [session]);
+
+  const startSingle = useCallback(async (
+    seed: Song, intent: PlaybackIntent, selection: SingleTrackContext,
+    start: (source?: QueueSegmentSource, reference?: RecordingReference) => Promise<void>,
+  ) => {
+    const contextId = `${selection}-${intent.generation}`;
+    const trace = autoplayTrace(contextId);
+    const settings = store.getState();
+    trace('selection', { context: selection, title: seed.title.slice(0, 128), artist: seed.artist.name.slice(0, 128),
+      origin: seed.provenance.origin, server: selectActiveServer(settings)?.type ?? 'none',
+      sink: sinkRef.current.kind, autoplay: selectAutoplayEnabled(settings), externalAutoplay: selectExternalAutoplayEnabled(settings),
+      recordingMbid: Boolean(seed.externalIds.mbid), artistMbid: Boolean(seed.artist.externalIds.mbid) });
+    if (intent.signal.aborted) trace('not-started', { reason: 'stale-intent' });
+    else if (!selectAutoplayEnabled(settings)) trace('not-started', { reason: 'autoplay-disabled' });
+    return commitStart(intent, async () => {
+      if (sinkRef.current.kind !== 'local') {
+        trace('not-started', { reason: 'incompatible-sink' });
+        return start();
+      }
+      autoplay.setSingleSeed(seed, contextId, intent.signal);
+      await start({ kind: 'user', contextId, contextType: 'adhoc', selection }, recordingReference(seed, contextId, selection, 'ready'));
+      autoplay.confirmSingle(contextId);
+      if (!intent.signal.aborted) void autoplay.fillQueueIfLow();
+    });
+  }, [autoplay, commitStart, sinkRef, store]);
+
+  const playSong = useCallback(async (song: Song, intent = session.beginPlaybackIntent(), selection: SingleTrackContext = 'single') => {
+    if (song.contentKind === 'song') {
+      await startSingle(song, intent, selection, (source, reference) => starters.playSong(song, intent.shouldPlay(), source, reference));
+    } else await commitStart(intent, () => {
+      if (song.contentKind === 'preview') checkpointPreview(song);
+      return starters.playSong(song, intent.shouldPlay());
+    });
+  }, [checkpointPreview, commitStart, session, startSingle, starters]);
+
+  const playSongs = useCallback<PlayingActionsType['playSongs']>(async (songs, options, intent = session.beginPlaybackIntent()) => {
+    await commitStart(intent, () => starters.playSongs(songs, options, intent.shouldPlay()));
+  }, [commitStart, session, starters]);
+
+  const playExternalResource = useCallback((resource: PlayableResource, intent: PlaybackIntent, seed?: Song, selection: SingleTrackContext = 'single') => {
+    const start = (source?: QueueSegmentSource, reference?: RecordingReference) => {
+      if (sinkRef.current.kind !== 'local') throw new Error('External playback requires this device');
+      return starters.playResource(resource.reference || !reference ? resource : { ...resource, reference }, intent.shouldPlay(), source);
+    };
+    return seed ? startSingle(seed, intent, selection, start) : commitStart(intent, start);
+  }, [commitStart, sinkRef, startSingle, starters]);
 
   // The same tiered fill sources as Autoplay, so "Play Similar" gets acoustic
   // similarity where it is set up. The seed always plays first.
-  const playSimilar = useCallback(async (song: Song) => {
-    try {
-      const similar = await autoplay.relatedTo(song, 20) ?? playableOnly(
-        (await api.similar.getSimilarSongs(song.nativeId))
-          .map(candidate => resolve.current(candidate))
-          .filter((resource): resource is PlayableResource => Boolean(resource))
-      );
-      const others = similar.filter(resource => resource.song.nativeId !== song.nativeId);
-      await playSongs([song, ...shuffleArray(others.map(resource => resource.song))], { contextId: 'similar' });
-      if (others.length > 0) notify.success(t('common.playingSimilar'));
-    } catch {
-      await playSong(song);
-    }
-  }, [api, autoplay, playSong, playSongs, resolve, t]);
+  const playSimilar = useCallback(async (song: Song, intent = session.beginPlaybackIntent()) => {
+    const similar = await autoplay.relatedTo(song, 20, intent.signal);
+    if (intent.signal.aborted) return;
+    await playSongs([song, ...shuffleArray(similar.map(resource => resource.song))], { contextId: 'similar', selection: 'curated-mix' }, intent);
+    if (similar.length && !intent.signal.aborted) notify.success(t('common.playingSimilar'));
+  }, [autoplay, playSongs, session, t]);
+
+  const startSongRadio = useCallback(async (song: Song) => {
+    if (song.contentKind !== 'song' || song.provenance.origin !== 'server') return;
+    if (ownsPlayback(sinkRef.current)) return playSimilar(song);
+    const intent = session.beginPlaybackIntent();
+    await commitStart(intent, () => {
+      const contextId = `song-radio-${intent.generation}`;
+      autoplay.setRadioSeed(song, contextId);
+      return starters.playSongs([song], { contextId, selection: 'radio' }, intent.shouldPlay());
+    });
+  }, [autoplay, commitStart, playSimilar, session, sinkRef, starters]);
 
   const toggleRepeat = useCallback(() => {
     const next = nextRepeatMode(session.repeatMode());
@@ -183,8 +243,14 @@ export function usePlayingCommands(
   }, [dispatch, session]);
 
   const resetQueue = useCallback(async () => {
+    const intent = session.beginPlaybackIntent();
     const backend = getBackend();
     await scrobbleOutgoing(session.currentResource()?.song ?? null, Math.floor(backend.getProgress().position));
+    await backend.whenTransportSettles?.();
+    if (intent.signal.aborted) return;
+    session.markQueueReplaced();
+    autoplay.clearRadio();
+    autoplay.clearSingle();
     resetLastScrobbled();
     session.clearListen();
     backend.pause();
@@ -193,34 +259,59 @@ export function usePlayingCommands(
     session.setRepeatMode('off');
     backend.setRepeatMode('off');
     session.bumpQueue();
-  }, [resetLastScrobbled, scrobbleOutgoing, session]);
+  }, [autoplay, resetLastScrobbled, scrobbleOutgoing, session]);
 
   const getQueue = useCallback(() => session.queue().map(resource => resource.song), [session]);
+  const getQueueReferences = useCallback(() => session.queue().map(resource => resource.reference), [session]);
 
-  return useMemo<PlayingActionsType>(() => ({
-    pauseSong: transport.pause,
-    resumeSong: transport.resume,
+  return useMemo<Omit<PlayingActionsType, 'playRecording'>>(() => ({
+    beginPlaybackIntent: session.beginPlaybackIntent,
+    pauseSong: () => { session.setPlayOnHandoff(false); return transport.pause(); },
+    resumeSong: () => { session.setPlayOnHandoff(true); return transport.resume(); },
     seekSong: transport.seek,
     jumpBy: transport.jumpBy,
-    skipTo: transport.skipTo,
-    skipToNext: transport.skipToNext,
-    skipToPrevious: transport.skipToPrevious,
+    skipTo: (index) => {
+      if (index === session.currentIndex() || !session.queue()[index]) return Promise.resolve();
+      return transport.skipTo(index, session.beginPlaybackIntent().signal);
+    },
+    skipToNext: async () => {
+      if (session.currentIndex() + 1 >= session.queue().length && session.pendingQueue().length) {
+        playPending();
+        return;
+      }
+      if (!session.queue().length ||
+        (session.currentIndex() + 1 >= session.queue().length && session.repeatMode() !== 'all')) return;
+      return transport.skipToNext(session.beginPlaybackIntent().signal);
+    },
+    playPending,
+    cancelContinuation,
+    skipToPrevious: () => session.currentIndex() > 0
+      ? transport.skipToPrevious(session.beginPlaybackIntent().signal) : Promise.resolve(),
     playSong,
     playExternalResource,
     playSongs,
-    playSongInCollection: (selectedSong, collection, shuffleOn = false) =>
-      starters.playCollection(selectedSong, startableCollection(collection), shuffleOn),
+    playSongInCollection: async (selectedSong, collection, shuffleOn = false, intent = session.beginPlaybackIntent()) => {
+      await commitStart(intent, () => starters.playCollection(selectedSong, startableCollection(collection), shuffleOn, intent.shouldPlay()));
+    },
     addCollectionToQueue: collection => starters.appendCollection(startableCollection(collection), false),
     shuffleCollectionToQueue: collection => starters.appendCollection(startableCollection(collection), true),
-    moveTrack: queue.moveTrack,
+    moveTrack: (from, to) => {
+      const count = session.queue().length;
+      if (from >= count && to >= count) session.movePending(from - count, to - count);
+      if (from < count && to < count) queue.moveTrack(from, to);
+    },
     addToQueue: queue.addToQueue,
     playNext: queue.playNext,
     getQueue,
+    getQueueReferences,
+    getPendingQueue: session.pendingQueue,
+    removePending: session.removePending,
     resetQueue,
     playSimilar,
+    startSongRadio,
     cycleShuffleMode: shuffle.cycleShuffleMode,
     toggleRepeat,
     setPlaybackSpeed,
     setVolume,
-  }), [getQueue, playExternalResource, playSimilar, playSong, playSongs, queue, resetQueue, setPlaybackSpeed, setVolume, shuffle, starters, toggleRepeat, transport]);
+  }), [cancelContinuation, commitStart, getQueue, getQueueReferences, playExternalResource, playPending, playSimilar, playSong, playSongs, queue, resetQueue, session, setPlaybackSpeed, setVolume, shuffle, startSongRadio, starters, toggleRepeat, transport]);
 }

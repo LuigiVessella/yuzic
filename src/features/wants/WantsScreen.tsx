@@ -149,7 +149,7 @@ const WantsScreen: React.FC = () => {
   }, [dispatch, activeServerId]);
 
   const goToSearch = useCallback(() => {
-    router.navigate('/(home)/(tabs)/(search)');
+    router.navigate('/(home)/(tabs)/(search)/search');
   }, [router]);
 
   /**

@@ -47,6 +47,25 @@ describe('Cover Art Archive backup', () => {
     expect(mockedFetch.mock.calls[0][0]).toBe('https://coverartarchive.org/release/abc');
   });
 
+  it('uses confirmed exact artwork directly and never falls back to a name lookup', async () => {
+    const subject = { kind: 'album', exact: true, archiveFront: true, title: 'Kid A', artistName: 'Radiohead',
+      mbid: 'abc', mbidType: 'release' } as const;
+    expect(caa.known?.(subject)).toEqual({ kind: 'coverartarchive', mbid: 'abc', mbidType: 'release' });
+    expect(deezer.handles(subject)).toBe(false);
+    mockedFetch.mockResolvedValueOnce(response(404));
+    await expect(caa.lookup({ ...subject, archiveFront: undefined })).resolves.toBeNull();
+    expect(mockedFetch.mock.calls.map(([path]) => path)).toEqual(['https://coverartarchive.org/release/abc']);
+  });
+
+  it('checks only the exact MBID type for an exact release-group subject', async () => {
+    mockedFetch.mockResolvedValueOnce(response(404));
+    await expect(caa.lookup({
+      kind: 'album', exact: true, title: 'Kid A', artistName: 'Radiohead',
+      mbid: 'abc', mbidType: 'release-group',
+    })).resolves.toBeNull();
+    expect(mockedFetch.mock.calls.map(([path]) => path)).toEqual(['https://coverartarchive.org/release-group/abc']);
+  });
+
   it('is a definite "none" when neither kind has a front cover', async () => {
     mockedFetch.mockResolvedValueOnce(response(200, { images: [{ front: false }] })).mockResolvedValueOnce(response(400));
 
@@ -81,6 +100,29 @@ describe('Deezer backup', () => {
     await expect(deezer.lookup(subject)).resolves.toEqual({ kind: 'url', url: 'kida.jpg' });
     await expect(deezer.lookup(subject)).resolves.toBeNull();
     expect(resolveDeezerAlbum).toHaveBeenCalledWith('Radiohead', 'Kid A');
+  });
+
+  it('uses a strict exact-album fallback only when year and release type also match', async () => {
+    const subject = {
+      kind: 'album' as const, exact: true as const, deezerFallback: true as const,
+      title: 'Kid A', artistName: 'Radiohead', year: 2000, releaseType: 'album' as const,
+      mbid: 'release-group', mbidType: 'release-group' as const,
+    };
+    (resolveDeezerAlbum as jest.Mock)
+      .mockResolvedValueOnce({ title: 'Kid A', artist: { name: 'Radiohead' }, year: 2000,
+        releaseType: 'album', cover: { kind: 'url', url: 'kida.jpg' } })
+      .mockResolvedValueOnce({ title: 'Kid A', artist: { name: 'Radiohead' }, year: 2001,
+        releaseType: 'album', cover: { kind: 'url', url: 'reissue.jpg' } })
+      .mockResolvedValueOnce({ title: 'Kid A', artist: { name: 'Radiohead' }, year: 2000,
+        releaseType: 'single', cover: { kind: 'url', url: 'single.jpg' } });
+
+    await expect(deezer.lookup(subject)).resolves.toEqual({ kind: 'url', url: 'kida.jpg' });
+    await expect(deezer.lookup(subject)).resolves.toBeNull();
+    await expect(deezer.lookup(subject)).resolves.toBeNull();
+    expect(deezer.handles({ ...subject, deezerFallback: undefined })).toBe(false);
+    expect(deezer.handles({
+      ...subject, deezerFallback: undefined, year: undefined, releaseType: undefined,
+    })).toBe(false);
   });
 
   it('matches by lead artist, so a featured credit from any service finds the album', async () => {

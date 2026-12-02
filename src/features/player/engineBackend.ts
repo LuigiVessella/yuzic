@@ -87,6 +87,7 @@ export function createShadow(): Shadow {
 export function applyEvent(shadow: Shadow, event: EngineEvent): Shadow {
   switch (event.type) {
     case 'progress':
+      if (event.retired || (event.id && shadow.queue[shadow.activeIndex]?.mediaId !== event.id)) return shadow;
       return { ...shadow, progress: event.progress };
 
     case 'trackChange':
@@ -212,6 +213,7 @@ interface EngineTrackInput {
   artworkUrl?: string;
   duration?: number;
   continuous?: boolean;
+  ephemeral?: boolean;
   headers?: Record<string, string>;
   artworkHeaders?: Record<string, string>;
   loudness?: Loudness;
@@ -248,6 +250,7 @@ export function toEngineTrack(item: EngineTrackInput, previous?: EngineTrackInpu
     // A radio station. The engine reads it with a stream parser; told nothing,
     // it waits for the end of a broadcast and the station never starts.
     ...(item.continuous ? { continuous: true } : {}),
+    ...(item.ephemeral ? { ephemeral: true } : {}),
     // Ephemeral request headers for a header-authenticated server (Plex behind
     // a Basic-auth proxy). Two distinct fields: the engine fetches the stream
     // and the artwork independently. Set only when present, so an unprotected
@@ -291,6 +294,7 @@ export function toMediaItem(track: Track): MediaItem {
     url: track.uri,
     artworkUrl: track.artworkUri,
     ...(track.continuous ? { continuous: true } : {}),
+    ...(track.ephemeral ? { ephemeral: true } : {}),
     ...(track.headers ? { headers: track.headers } : {}),
     ...(track.artworkHeaders ? { artworkHeaders: track.artworkHeaders } : {}),
   };

@@ -3,8 +3,7 @@ import type { Song } from '@/domain/entities/Song';
 import { albumCoverSubject, artistCoverSubject, missingCover, type CoverSource } from '@/domain/entities/Cover';
 import { makeLocalId } from '@/domain/identity/LocalId';
 import { integrationProvenance } from '@/domain/identity/Provenance';
-import { log } from '@/features/diagnostics/log';
-import { detailOf } from '@/features/diagnostics/errorDetail';
+import { reportRecommendation } from '@/features/diagnostics/recommendations';
 
 const BASE_URL = 'https://api.listenbrainz.org/1';
 const PROVENANCE = integrationProvenance('musicbrainz');
@@ -43,6 +42,7 @@ type JspfTrack = {
 
 type JspfPlaylist = {
   title?: string;
+  creator?: string;
   track?: JspfTrack[];
   identifier?: string;
   extension?: {
@@ -72,13 +72,14 @@ function extractMbidFromIdentifier(identifier?: string | string[]): string | nul
 }
 
 function playlistMbidFromIdentifier(identifier?: string): string | null {
-  if (!identifier) return null;
+  if (typeof identifier !== 'string' || !identifier) return null;
   const parts = identifier.split('/').filter(Boolean);
   return parts[parts.length - 1] ?? null;
 }
 
 function mapTrack(track: JspfTrack): Song | null {
-  if (!track.title || !track.creator) return null;
+  if (!track || typeof track.title !== 'string' || !track.title ||
+    typeof track.creator !== 'string' || !track.creator) return null;
   const mbid = extractMbidFromIdentifier(track.identifier);
   // Falls back to a synthetic "creator:title" id when the JSPF entry carries
   // no MusicBrainz recording identifier — same fallback the pre-rewrite
@@ -132,15 +133,34 @@ async function fetchPlaylistTracks(playlistMbid: string): Promise<Song[]> {
   const res = await fetchWithTimeout(`${BASE_URL}/playlist/${playlistMbid}`, {
     headers: { 'Content-Type': 'application/json' },
   });
-  if (!res.ok) return [];
+  if (!res.ok) {
+    reportRecommendation('listenbrainz', 'jams', res.status === 429 ? 'rate-limit' : 'http-error', res.status);
+    return [];
+  }
   const data = (await res.json()) as PlaylistResponse;
-  const tracks = data.playlist?.track ?? [];
+  const tracks = data?.playlist?.track;
+  if (!Array.isArray(tracks)) {
+    reportRecommendation('listenbrainz', 'jams', 'invalid-response');
+    return [];
+  }
   const mapped: Song[] = [];
   for (const track of tracks) {
     const song = mapTrack(track);
     if (song) mapped.push(song);
   }
+  if (!mapped.length) reportRecommendation('listenbrainz', 'jams', 'no-candidates');
   return mapped;
+}
+
+function identifyMix(playlist: JspfPlaylist, username: string): CreatedForMixType | undefined {
+  const sourcePatch = playlist.extension?.['https://musicbrainz.org/doc/jspf#playlist']
+    ?.additional_metadata?.algorithm_metadata?.source_patch;
+  const known = CREATED_FOR_MIX_TYPES.find(type => type === sourcePatch);
+  if (known || sourcePatch != null) return known;
+  if (playlist.creator !== 'troi-bot' && playlist.creator !== 'listenbrainz') return undefined;
+  const match = /^(Daily Jams|Weekly Jams|Weekly Exploration) for ([^,]+), (?:week of )?\d{4}-\d{2}-\d{2}(?: [A-Z][a-z]{2})?$/.exec(playlist.title ?? '');
+  if (match?.[2].toLowerCase() !== username.toLowerCase()) return undefined;
+  return CREATED_FOR_MIX_TYPES.find(type => type === match[1].toLowerCase().replaceAll(' ', '-'));
 }
 
 /**
@@ -156,26 +176,33 @@ async function fetchPlaylistTracks(playlistMbid: string): Promise<Song[]> {
  * makes the shelf hide itself.
  */
 export async function getCreatedForPlaylists(username?: string | null): Promise<LBCreatedForMix[]> {
-  if (!username) return [];
+  if (!username) {
+    reportRecommendation('listenbrainz', 'jams', 'not-configured');
+    return [];
+  }
 
   try {
     const res = await fetchWithTimeout(
       `${BASE_URL}/user/${encodeURIComponent(username)}/playlists/createdfor`,
       { headers: { 'Content-Type': 'application/json' } }
     );
-    if (!res.ok) return [];
+    if (!res.ok) {
+      reportRecommendation('listenbrainz', 'jams', res.status === 429 ? 'rate-limit' : 'http-error', res.status);
+      return [];
+    }
     const data = (await res.json()) as CreatedForResponse;
-    const stubs = data.playlists ?? [];
+    const stubs = data?.playlists;
+    if (!Array.isArray(stubs)) {
+      reportRecommendation('listenbrainz', 'jams', 'invalid-response');
+      return [];
+    }
 
     const matched: { mixType: CreatedForMixType; title: string; playlistMbid: string }[] = [];
-    for (const { playlist } of stubs) {
-      const sourcePatch =
-        playlist.extension?.['https://musicbrainz.org/doc/jspf#playlist']?.additional_metadata
-          ?.algorithm_metadata?.source_patch;
-      const mixType = (CREATED_FOR_MIX_TYPES as readonly string[]).includes(sourcePatch ?? '')
-        ? (sourcePatch as CreatedForMixType)
-        : null;
-      if (!mixType) continue;
+    for (const stub of stubs) {
+      const playlist = stub?.playlist;
+      if (!playlist) continue;
+      const mixType = identifyMix(playlist, username);
+      if (!mixType || matched.some(mix => mix.mixType === mixType)) continue;
 
       const playlistMbid = playlistMbidFromIdentifier(playlist.identifier);
       if (!playlistMbid) continue;
@@ -183,19 +210,19 @@ export async function getCreatedForPlaylists(username?: string | null): Promise<
       matched.push({ mixType, title: playlist.title ?? mixType, playlistMbid });
     }
 
-    const results = await Promise.allSettled(
-      matched.map(async (m) => ({
-        ...m,
-        tracks: await fetchPlaylistTracks(m.playlistMbid),
-      }))
-    );
-
-    return results
-      .filter((r): r is PromiseFulfilledResult<LBCreatedForMix> => r.status === 'fulfilled')
-      .map((r) => r.value)
-      .filter((mix) => mix.tracks.length > 0);
-  } catch (error) {
-    log.integration.error('request failed', { provider: 'listenbrainz', operation: 'getCreatedForPlaylists', detail: detailOf(error) });
+    if (!matched.length) reportRecommendation('listenbrainz', 'jams', 'no-generated-mixes');
+    const mixes: LBCreatedForMix[] = [];
+    for (const mix of matched) {
+      try {
+        const tracks = await fetchPlaylistTracks(mix.playlistMbid);
+        if (tracks.length) mixes.push({ ...mix, tracks });
+      } catch {
+        reportRecommendation('listenbrainz', 'jams', 'network-error');
+      }
+    }
+    return mixes;
+  } catch {
+    reportRecommendation('listenbrainz', 'jams', 'network-error');
     return [];
   }
 }

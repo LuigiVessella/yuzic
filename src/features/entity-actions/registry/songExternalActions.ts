@@ -10,7 +10,8 @@ export interface SongExternalActionContext extends BaseActionContext {
   song: Song;
   t: (key: string, opts?: Record<string, unknown>) => string;
   colors: { secondary: string; placeholder: string };
-  onPlay?: () => void;
+  canPlay: boolean;
+  canPreview: boolean;
   isWanted: boolean;
   /** The library already holds this recording — see `features/library/localFirst`. */
   isInLibrary: boolean;
@@ -18,6 +19,7 @@ export interface SongExternalActionContext extends BaseActionContext {
   canDownloadTrack: boolean;
   handlers: {
     play: () => void;
+    preview: () => void;
     toggleWant: () => void;
     openAlbumGet: () => void;
     openTrackGet: () => void;
@@ -36,8 +38,15 @@ export const songExternalActions: ActionDef<Ctx>[] = [
     id: 'play',
     label: ctx => ctx.t('songOptions.actions.play'),
     icon: ctx => React.createElement(Play, { size: iconSize.loader, color: ctx.colors.secondary, fill: ctx.colors.secondary }),
-    visible: ctx => !!ctx.onPlay,
+    visible: ctx => ctx.canPlay,
     invoke: ctx => ctx.handlers.play(),
+  },
+  {
+    id: 'preview',
+    label: ctx => ctx.t('a11y.detail.playPreview'),
+    icon: ctx => React.createElement(Play, { size: iconSize.loader, color: ctx.colors.secondary }),
+    visible: ctx => ctx.canPreview,
+    invoke: ctx => ctx.handlers.preview(),
   },
   // Owning it settles all three of the rows below, the same way the external
   // album sheet's "In Library" row settles Want and Get there: an inert line

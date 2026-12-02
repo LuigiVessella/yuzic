@@ -31,11 +31,12 @@ export function useTagPlayback(tag: string, albums: Album[]) {
   const api = useApi()
   const queryClient = useQueryClient()
   const activeServer = useSelector(selectActiveServer)
-  const { playSongs } = usePlayingActions()
+  const { beginPlaybackIntent, playSongs } = usePlayingActions()
   const [isLoading, setIsLoading] = useState(false)
 
   const play = useCallback(async (shuffle = false) => {
     if (isLoading) return
+    const intent = beginPlaybackIntent()
 
     const songs = await (async (): Promise<Song[]> => {
       if (!activeServer?.id || !albums.length) return []
@@ -54,13 +55,14 @@ export function useTagPlayback(tag: string, albums: Album[]) {
       }
     })()
 
+    if (intent.signal.aborted) return
     if (!songs.length) {
       notify.error(t('common.oneSecond'))
       return
     }
 
-    await playSongs(songs, { shuffle, contextId: `genre:${tag}` })
-  }, [isLoading, activeServer?.id, albums, queryClient, api.albums.get, playSongs, tag, t])
+    await playSongs(songs, { shuffle, contextId: `genre:${tag}` }, intent)
+  }, [isLoading, activeServer?.id, albums, queryClient, api.albums.get, beginPlaybackIntent, playSongs, tag, t])
 
   return { play, isLoading }
 }

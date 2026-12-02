@@ -1,5 +1,7 @@
 param(
     [ValidateSet('Test', 'Release')][string]$Channel = 'Test',
+    [ValidatePattern('^([a-zA-Z0-9.-]+)?$')]
+    [string]$Phase = '',
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -73,14 +75,24 @@ try {
     }
     $certs = & "$env:ANDROID_HOME/build-tools/36.0.0/apksigner.bat" verify --print-certs $builtApk
     if ($LASTEXITCODE -ne 0 -or -not ($certs -match "certificate SHA-256 digest: $signer")) { throw 'APK signing certificate verification failed.' }
-    $apk = Join-Path $ForkRoot "build/Yuzic-Test-$version-arm64.apk"
+    $phaseSuffix = if ($Phase) { "-fase-$Phase" } else { "" }
+
+    $apk = Join-Path $ForkRoot "build/Yuzic-Test-$version$phaseSuffix-arm64.apk"
     Copy-Item -LiteralPath $builtApk -Destination $apk
     $metadata = [ordered]@{
-        version = $version; versionName = $versionName; versionCode = $config.versionCode
-        applicationId = $config.applicationId; channel = $Channel; architecture = 'arm64-v8a'
-        commit = $commit; dirty = $dirty; signerSha256 = $signer
-        sha256 = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
-    }
+    version = $version
+    versionName = $versionName
+    versionCode = $config.versionCode
+    applicationId = $config.applicationId
+    channel = $Channel
+    phase = $Phase
+    buildDate = (Get-Date).ToString('o')
+    architecture = 'arm64-v8a'
+    commit = $commit
+    dirty = $dirty
+    signerSha256 = $signer
+    sha256 = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+}
     Write-ForkText ([IO.Path]::ChangeExtension($apk, '.json')) ($metadata | ConvertTo-Json)
     Write-Output "APK_READY=$apk"
 } finally {

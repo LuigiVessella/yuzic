@@ -34,7 +34,7 @@ export default function LocalActionRow({ artist }: { artist: Artist }) {
   const api = useApi();
   const activeServer = useSelector(selectActiveServer);
 
-  const { playSongInCollection } = usePlayingActions();
+  const { beginPlaybackIntent, playSongInCollection } = usePlayingActions();
   const { downloadAlbumById, getCollectionDownloadState } = useDownload();
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [songsLoading, setSongsLoading] = useState(false);
@@ -58,6 +58,7 @@ export default function LocalActionRow({ artist }: { artist: Artist }) {
 
   const playArtist = useCallback(async (shuffle = false) => {
     if (songsLoading) return;
+    const intent = beginPlaybackIntent();
     const songs = await (async () => {
       setSongsLoading(true);
       try {
@@ -69,6 +70,7 @@ export default function LocalActionRow({ artist }: { artist: Artist }) {
       }
     })();
 
+    if (intent.signal.aborted) return;
     if (!songs.length) {
       notify.error(t('common.oneSecond'));
       return;
@@ -87,8 +89,8 @@ export default function LocalActionRow({ artist }: { artist: Artist }) {
       songIds: songs.map(song => song.localId),
     };
 
-    playSongInCollection(songs[0], { playlist, songs }, shuffle);
-  }, [songsLoading, fetchArtistSongs, playSongInCollection, artist, t]);
+    await playSongInCollection(songs[0], { playlist, songs }, shuffle, intent);
+  }, [songsLoading, fetchArtistSongs, beginPlaybackIntent, playSongInCollection, artist, t]);
 
   const {
     isDownloaded: isArtistFullyDownloaded,

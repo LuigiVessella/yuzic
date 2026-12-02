@@ -158,12 +158,27 @@ describe('SearchContext handleSearchWithFilters', () => {
     expect(mockSearchReleaseGroupByTitle).not.toHaveBeenCalled();
   });
 
-  it('combines a library song with external tracks without hiding either source', async () => {
+  it('reuses permitted core metadata without caching results from the other catalogue', async () => {
+    const { result } = await renderHook(() => useSearch(), { wrapper });
+    for (let run = 0; run < 2; run++) {
+      await act(async () => {
+        await result.current.handleSearchWithFilters('rumours', {
+          resultScope: 'other', sourceIds: ['deezer', 'musicbrainz'], entityTypes: ['album'],
+        });
+      });
+    }
+    expect(mockSearchReleaseGroupByTitle).toHaveBeenCalledTimes(1);
+    expect(mockSearchDeezerAlbums).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps unresolved editions separate in one logical feed', async () => {
     mockServerSearch.mockResolvedValue({ albums: [], artists: [], songs: [{
       nativeId: 'local-song', title: 'Lontano', artist: { name: 'Sfera Ebbasta' }, cover: { kind: 'none' },
+      album: { title: 'Originale' }, durationSeconds: 210, contentKind: 'song',
     }] });
     mockSearchDeezerTracks.mockResolvedValue([{ nativeId: 'dz-song', title: 'Lontano',
       artist: { name: 'Sfera Ebbasta' }, cover: { kind: 'none' }, externalIds: { deezerId: 'dz-song' },
+      album: { title: 'Extended' }, durationSeconds: 229, contentKind: 'preview',
     }]);
     const { result } = await renderHook(() => useSearch(), { wrapper });
     await act(async () => {

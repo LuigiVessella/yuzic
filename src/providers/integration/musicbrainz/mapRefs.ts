@@ -11,7 +11,8 @@
 import type { AlbumRef, ArtistRef } from '@/domain/entities/EntityRef';
 import { makeLocalId } from '@/domain/identity/LocalId';
 import type { Provenance } from '@/domain/identity/Provenance';
-import { artistCoverSubject, missingCover, type CoverSource } from '@/domain/entities/Cover';
+import { artistCoverSubject, missingCover } from '@/domain/entities/Cover';
+import type { ReleaseType } from '@/domain/entities/ReleaseType';
 import type { MbReleaseGroup } from './';
 import { internAlbumRef, internArtistRef } from '@/domain/entities/internRef';
 
@@ -31,16 +32,32 @@ export function artistRef(provenance: Provenance, credits: MbArtistCredit[] | un
   });
 }
 
+/** Keep the release and its corroboration identical on album and track surfaces. */
+export function releaseGroupDetails(dto: MbReleaseGroup) {
+  const nativeId = dto.id ?? '';
+  const title = dto.title ?? 'Unknown Album';
+  const credit = dto['artist-credit']?.[0];
+  const artistName = credit?.name ?? credit?.artist.name ?? 'Unknown Artist';
+  const parsedYear = Number(dto['first-release-date']?.slice(0, 4));
+  const year = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : undefined;
+  const releaseType: ReleaseType = dto['secondary-types']?.includes('Compilation') ? 'compilation'
+    : dto['primary-type'] === 'Single' ? 'single' : dto['primary-type'] === 'EP' ? 'ep' : 'album';
+  const safeNameFallback = nativeId && year && title !== 'Unknown Album' && artistName !== 'Unknown Artist' &&
+    !dto['secondary-types']?.length;
+  const cover = missingCover(nativeId ? {
+    kind: 'album', title, artistName, mbid: nativeId, mbidType: 'release-group', exact: true,
+    ...(safeNameFallback ? { year, releaseType, deezerFallback: true as const } : {}),
+  } : undefined);
+  return { nativeId, title, year, releaseType, cover };
+}
+
 export function albumRef(provenance: Provenance, releaseGroup: MbReleaseGroup): AlbumRef {
-  const nativeId = releaseGroup.id ?? '';
-  const cover: CoverSource = nativeId
-    ? { kind: 'coverartarchive', mbid: nativeId, mbidType: 'release-group' }
-    : { kind: 'none' };
+  const { nativeId, title, cover } = releaseGroupDetails(releaseGroup);
   return internAlbumRef({
     localId: makeLocalId('album', provenance, nativeId),
     nativeId,
     externalIds: nativeId ? { mbid: nativeId, mbidType: 'release-group' } : {},
-    title: releaseGroup.title ?? 'Unknown Album',
+    title,
     cover,
   });
 }

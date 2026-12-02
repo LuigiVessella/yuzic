@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { StyleSheet } from 'react-native';
-import { CheckCircle, CirclePlus, CloudDownload } from 'lucide-react-native';
+import { StyleSheet, View } from 'react-native';
+import { CheckCircle, CirclePlus, CloudDownload, Ellipsis } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { notify } from '@/components/toast';
 
@@ -8,9 +8,8 @@ import { useTheme } from '@/features/theme/useTheme';
 import { useIconSize } from '@/features/theme/useIconSize';
 import MediaListRow from '@/components/MediaListRow';
 import { usePlayingActions } from '@/features/playback/PlayingContext';
-import { usePreviewPlayer } from '@/features/playback/usePreviewPlayer';
+import { useSongActionSheets } from '@/features/entity-actions/SongActionSheetContext';
 import { useAddSongToPlaylist } from '@/features/playlist/useAddSongToPlaylist';
-import { usePlayableSongResolver } from '@/features/song/usePlayableSongResolver';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
 import Touchable from '@/components/Touchable';
 import { formatDuration } from '@/components/formatDuration';
@@ -28,21 +27,12 @@ export const LocalRow: React.FC<LocalRowProps> = ({ song, playlistId }) => {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const icons = useIconSize();
-  const { playSimilar } = usePlayingActions();
-  const { resolvePlayableSong } = usePlayableSongResolver();
+  const { playRecording } = usePlayingActions();
   const addToPlaylist = useAddSongToPlaylist();
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
 
-  const handlePress = useCallback(async () => {
-    try {
-      const full = await resolvePlayableSong(song.nativeId);
-      if (full) await playSimilar(full.song);
-      else notify.error(t('common.playbackError'));
-    } catch {
-      notify.error(t('common.playbackError'));
-    }
-  }, [playSimilar, resolvePlayableSong, song, t]);
+  const handlePress = () => playRecording(song);
 
   const handleAdd = useCallback(async () => {
     if (adding || added) return;
@@ -97,44 +87,53 @@ export const ExternalRow: React.FC<ExternalRowProps> = ({ song: browsedSong, has
   const { t } = useTranslation();
   const { colors } = useTheme();
   const icons = useIconSize();
-  const { toggle } = usePreviewPlayer();
+  const { playRecording } = usePlayingActions();
+  const { openSongOptions } = useSongActionSheets();
   const { localSong } = useLocalFirst();
   // Local first: a recommendation the library already holds is played in full
   // from the library, not sampled — see features/library/localFirst.
   const owned = localSong(browsedSong);
   const song = owned ?? browsedSong;
-  // `streamId` carries a resolved preview URL — see `Song.streamId` and
-  // `usePreviewPlayer`'s `attachPreviewUrl`.
-  const hasPreview = !!song.streamId;
 
   return (
     <MediaListRow
       title={song.title}
       subtitle={`${song.artist.name}${song.durationSeconds ? ` · ${formatDuration(song.durationSeconds)}` : ''}`}
       cover={song.cover}
-      onPress={() => song.streamId && void toggle(song, song.streamId)}
-      disabled={!hasPreview}
+      onPress={() => { void playRecording(browsedSong); }}
       variant="compact"
       trailing={
-        <Touchable
-          accessibilityRole="button"
-          accessibilityLabel={t('a11y.playlist.downloadSong', { title: song.title })}
-          accessibilityState={{ disabled: !hasDownloader }}
-          onPress={() => hasDownloader && onDownload(song)}
-          disabled={!hasDownloader}
-          hitSlop={hitSlopFor(icons.row)}
-          style={styles.actionBtn}
-        >
-          <CloudDownload
-            size={icons.secondary}
-            color={hasDownloader ? colors.subtext : colors.muted}
-          />
-        </Touchable>
+        <View style={styles.actions}>
+          <Touchable
+            accessibilityRole="button"
+            accessibilityLabel={t('a11y.rows.options', { title: song.title })}
+            onPress={() => openSongOptions(browsedSong)}
+            hitSlop={hitSlopFor(icons.row)}
+            style={styles.actionBtn}
+          >
+            <Ellipsis size={icons.secondary} color={colors.subtext} />
+          </Touchable>
+          <Touchable
+            accessibilityRole="button"
+            accessibilityLabel={t('a11y.playlist.downloadSong', { title: song.title })}
+            accessibilityState={{ disabled: !hasDownloader }}
+            onPress={() => hasDownloader && onDownload(song)}
+            disabled={!hasDownloader}
+            hitSlop={hitSlopFor(icons.row)}
+            style={styles.actionBtn}
+          >
+            <CloudDownload
+              size={icons.secondary}
+              color={hasDownloader ? colors.subtext : colors.muted}
+            />
+          </Touchable>
+        </View>
       }
     />
   );
 };
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   actionBtn: { padding: spacing.xs },
 });

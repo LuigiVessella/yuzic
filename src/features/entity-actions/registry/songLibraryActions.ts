@@ -134,7 +134,7 @@ export const songLibraryActions: ActionDef<Ctx>[] = [
     id: 'instantMix',
     label: ctx => ctx.t('songOptions.actions.instantMix'),
     icon: ctx => React.createElement(Radio, { size: icon(), color: ctx.colors.secondary }),
-    visible: () => true,
+    visible: ctx => ctx.song.contentKind === 'song' && ctx.song.provenance.origin === 'server',
     invoke: ctx => ctx.handlers.instantMix(),
   },
   {

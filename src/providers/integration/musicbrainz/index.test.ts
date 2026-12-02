@@ -75,6 +75,26 @@ describe('MusicBrainz client address', () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503 } as Response);
     await expect(createMusicbrainzClient().searchArtist('Muse')).rejects.toThrow('MusicBrainz 503');
   });
+
+  it('backs off a public 503 and retries the recording lookup without caching a false miss', async () => {
+    jest.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 503 } as Response)
+        .mockResolvedValueOnce(ok({ count: 1, recordings: [{ id: 'recording', title: 'A song' }] }));
+      const client = createMusicbrainzClient();
+      const lookup = () => client.searchRecordingCredit('A song', 'An artist', new AbortController().signal);
+      await expect(lookup()).rejects.toThrow('MusicBrainz 503');
+      const rejected = expect(lookup()).rejects.toThrow('cooldown');
+      await jest.advanceTimersByTimeAsync(1100);
+      await rejected;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(lookup()).resolves.toMatchObject({ complete: true, rows: [{ id: 'recording' }] });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('MusicBrainz client spacing', () => {

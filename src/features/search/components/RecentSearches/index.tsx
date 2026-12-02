@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Text';
-import { Search as SearchIcon, X } from 'lucide-react-native';
+import { Ellipsis, Search as SearchIcon, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import MediaListRow from '@/components/MediaListRow';
@@ -23,6 +23,7 @@ type Props = {
   entities: SearchEntityEntry[];
   onQueryPress: (text: string) => void;
   onEntityPress: (entity: SearchEntityEntry) => void;
+  onSongOptions?: (entity: SearchEntityEntry) => void;
   onRemove: (key: string) => void;
   onClear: () => void;
 };
@@ -32,6 +33,7 @@ export default function RecentSearches({
   entities,
   onQueryPress,
   onEntityPress,
+  onSongOptions,
   onRemove,
   onClear,
 }: Props) {
@@ -107,12 +109,22 @@ export default function RecentSearches({
                 variant="compact"
                 onPress={() => onEntityPress(entity)}
                 trailing={
-                  <IconActionButton
-                    icon={<X size={icons.row} color={colors.subtext} />}
-                    onPress={() => onRemove(searchHistoryEntryKey(entity))}
-                    accessibilityLabel={t('search.removeRecentSearch', { query: entity.title })}
-                    size="compact"
-                  />
+                  <View style={styles.entityActions}>
+                    {entity.type === 'song' && onSongOptions && (
+                      <IconActionButton
+                        icon={<Ellipsis size={icons.row} color={colors.secondary} />}
+                        onPress={() => onSongOptions(entity)}
+                        accessibilityLabel={t('a11y.rows.options', { title: entity.title })}
+                        size="compact"
+                      />
+                    )}
+                    <IconActionButton
+                      icon={<X size={icons.row} color={colors.subtext} />}
+                      onPress={() => onRemove(searchHistoryEntryKey(entity))}
+                      accessibilityLabel={t('search.removeRecentSearch', { query: entity.title })}
+                      size="compact"
+                    />
+                  </View>
                 }
               />
             </View>
@@ -124,6 +136,7 @@ export default function RecentSearches({
 }
 
 const styles = StyleSheet.create({
+  entityActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   container: {
     paddingTop: spacing.xs,
   },

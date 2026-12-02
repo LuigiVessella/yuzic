@@ -6,11 +6,17 @@ import type { LocalId } from '@/domain/identity/LocalId';
 import type { ListenerModel } from '@/features/listening/listenerModel';
 import { entityKey } from '@/features/listening/listenerKey';
 import { playableOnly } from '@/features/playback/playableResource';
-import { buildFillRequest } from './autoplayFill';
+import { normalizeName } from '@/domain/identity/matching';
+import { recordingReference, type PendingRecording } from './recordingReference';
+import { musicMatch, songIdentity } from '@/domain/identity/musicIdentity';
+import { buildFillRequest, remainingAfterCurrent } from './autoplayFill';
 import { tagSegment, type QueueSegment } from './playingQueue';
-import { resolveQueueFillProvider, type QueueFillProvider } from './queueProviders';
+import type { QueueFillProvider } from './queueProviders';
+import { reportRecommendation } from '@/features/diagnostics/recommendations';
 import { detailOf } from '@/features/diagnostics/errorDetail';
 import type { Fields } from '@/features/diagnostics/record';
+import { autoplayFailure, autoplayTrace, type AutoplayTrace } from '@/features/diagnostics/autoplay';
+import { observeDiscoveryBatch, type DiscoveryStatus } from './discoveryStatus';
 
 /**
  * Extending a queue with tracks nobody chose.
@@ -72,6 +78,16 @@ export interface AutoplayDeps {
     seekToPosition?: number
   ) => Promise<void>;
   logWarning: (message: string, fields?: Fields) => void;
+  playbackGeneration?: () => number;
+  playbackScope?: () => string;
+  queueGeneration?: () => number;
+  canFillSingle?: () => boolean;
+  pendingQueue?: () => readonly PendingRecording[];
+  stageRecordings?: (entries: PendingRecording[]) => void;
+  canStageExternal?: () => boolean;
+  setDiscoveryStatus?: (status?: DiscoveryStatus) => void;
+  singleCandidates?: (seed: Song, signal: AbortSignal, listener: ListenerModel, recent: Song[], exclude: Song[], trace: AutoplayTrace) => Promise<Song[]>;
+  radioCandidates?: (seed: Song, signal?: AbortSignal) => Promise<Song[]>;
 }
 
 interface AutoplayCoordinator {
@@ -89,16 +105,15 @@ interface AutoplayCoordinator {
   isFilling: () => boolean;
   /** Shuffle related tracks through what is left of the queue. */
   injectSmartShuffleTracks: (wasPlaying: boolean, savedPosition: number) => Promise<void>;
-  /**
-   * Tracks related to one song — what "Play Similar" starts from.
-   *
-   * Empty when no provider is configured, which the caller distinguishes from
-   * "a provider answered with nothing": the first means fall back to the
-   * adapter's own similar-songs call, the second means there is genuinely
-   * nothing similar and falling back would only ask a worse source the same
-   * question.
-   */
-  relatedTo: (song: Song, count: number) => Promise<PlayableResource[] | null>;
+  /** Try configured similarity providers for the given seed in order. */
+  relatedTo: (song: Song, count: number, signal?: AbortSignal) => Promise<PlayableResource[]>;
+  setRadioSeed: (seed: Song, contextId: string) => void;
+  clearRadio: () => void;
+  hasRadio: () => boolean;
+  setSingleSeed: (seed: Song, contextId: string, signal: AbortSignal) => void;
+  confirmSingle: (contextId: string) => void;
+  clearSingle: () => void;
+  hasSingle: () => boolean;
 }
 
 export function createAutoplayCoordinator(deps: AutoplayDeps): AutoplayCoordinator {
@@ -110,7 +125,33 @@ export function createAutoplayCoordinator(deps: AutoplayDeps): AutoplayCoordinat
    * trip, and the track changes that trigger it can easily arrive twice inside
    * one — which would append the same tracks twice.
    */
-  let filling = false;
+  let filling: symbol | undefined;
+  let radio: { seed: Song; contextId: string; seen: Set<LocalId>; controller: AbortController } | undefined;
+  let single: {
+    seed: Song; contextId: string; scope?: string; controller: AbortController; ready: boolean;
+    pool?: PendingRecording[]; seen: Song[]; emptyBatches: number; nextBatchAt: number; ordinal: number;
+    trace: AutoplayTrace;
+    lastStop?: string;
+    batchLimitation?: DiscoveryStatus;
+    emptyStatus?: DiscoveryStatus;
+    retry?: ReturnType<typeof setTimeout>;
+  } | undefined;
+  const activeSingle = () => single && deps.segments().some(({ source }) =>
+    'contextId' in source && source.contextId === single?.contextId) ? single : undefined;
+  const clearSingle = () => {
+    if (single) filling = undefined;
+    clearTimeout(single?.retry);
+    single?.controller.abort();
+    single = undefined;
+    deps.setDiscoveryStatus?.();
+  };
+  function stopSingle(selection: NonNullable<typeof single>, reason: string) {
+    if (selection.lastStop === reason) return;
+    selection.lastStop = reason;
+    selection.trace('coordinator-stop', { reason });
+  }
+  const activeRadio = () => radio && deps.segments().some(({ source }) => 'contextId' in source && source.contextId === radio?.contextId)
+    ? radio : undefined;
 
   /**
    * Ask a provider for more tracks, and turn them into something playable.
@@ -126,7 +167,8 @@ export function createAutoplayCoordinator(deps: AutoplayDeps): AutoplayCoordinat
     provider: QueueFillProvider,
     recentSongs: { song: Song }[],
     excludeLocalIds: Iterable<LocalId | undefined>,
-    count: number
+    count: number,
+    onEmpty?: (outcome: 'no-candidates' | 'no-playable-candidates') => void,
   ): Promise<PlayableResource[]> => {
     const extension = await provider.fetchExtension({
       recentSongs: recentSongs.map(entry => ({
@@ -136,11 +178,13 @@ export function createAutoplayCoordinator(deps: AutoplayDeps): AutoplayCoordinat
       excludeIds: new Set([...excludeLocalIds].filter((id): id is LocalId => Boolean(id))),
       count,
     });
-    return playableOnly(
+    const playable = playableOnly(
       extension
         .map(deps.resolvePlayableSong)
         .filter((resource): resource is PlayableResource => Boolean(resource))
     );
+    if (!playable.length) onEmpty?.(extension.length ? 'no-playable-candidates' : 'no-candidates');
+    return playable;
   };
 
   /**
@@ -197,12 +241,185 @@ const keyOfResource = (resource: PlayableResource): string => entityKey(resource
     });
   };
 
-  return {
-    isFilling: () => filling,
+  async function relatedTo(song: Song, count: number, signal?: AbortSignal,
+    exclude: Iterable<LocalId> = [song.localId]): Promise<PlayableResource[]> {
+    for (const provider of deps.providers()) {
+      if (signal?.aborted) break;
+      if (provider.id === 'library') continue;
+      if (!provider.isAvailable()) {
+        reportRecommendation(provider.id, 'song-radio', 'unavailable');
+        continue;
+      }
+      try {
+        const tracks = await fetchExtension(provider, [{ song }], exclude, count, outcome => {
+          if (!signal?.aborted) reportRecommendation(provider.id, 'song-radio', outcome);
+        });
+        if (signal?.aborted) break;
+        if (tracks.length) return tracks;
+      } catch (error) {
+        if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) break;
+        reportRecommendation(provider.id, 'song-radio', 'network-error');
+      }
+    }
+    return [];
+  }
+
+  async function nextRadioTracks(radioSession: NonNullable<typeof radio>) {
+    const request = buildFillRequest(deps.queue(), deps.currentIndex());
+    const exclude = new Set([...radioSession.seen, ...request.excludeIds]);
+    const signal = radioSession.controller.signal;
+    const songs = await deps.radioCandidates?.(radioSession.seed, signal) ?? [];
+    if (signal?.aborted) return [];
+    const fromLabs = playableOnly(songs.filter(song => !exclude.has(song.localId))
+      .map(deps.resolvePlayableSong).filter((track): track is PlayableResource => !!track));
+    const recent = request.recentResources.slice(-2).map(track => track.song.artist.localId);
+    const after = request.recentResources.at(-1);
+    const picked: PlayableResource[] = [];
+    const recordingId = (song: Song) => song.externalIds.mbid || song.localId;
+    const recordings = new Set(deps.queue().map(resource => recordingId(resource.song)));
+    const add = (candidates: PlayableResource[]) => {
+      const ordered = deps.listener().order(candidates, keyOfResource, 'continue', {
+        after: after ? keyOfResource(after) : null,
+      });
+      for (const track of ordered) {
+        if (picked.length >= request.count) break;
+        const artist = track.song.artist.localId;
+        if (recent.length >= 2 && recent.slice(-2).every(id => id === artist)) continue;
+        const key = recordingId(track.song);
+        if (exclude.has(track.song.localId) || recordings.has(key)) continue;
+        exclude.add(track.song.localId);
+        recordings.add(key);
+        picked.push(track);
+        recent.push(artist);
+      }
+    };
+    add(fromLabs);
+    if (!picked.length) add(await relatedTo(radioSession.seed, request.count * 2, signal, exclude));
+    if (!picked.length) reportRecommendation('library', 'song-radio', 'no-playable-candidates');
+    return picked;
+  }
+
+  async function nextSingleTracks(selection: NonNullable<typeof single>) {
+    const { signal } = selection.controller;
+    const playable: PlayableResource[] = [];
+    const pending: PendingRecording[] = [];
+    const queue = deps.queue();
+    const previousPending = deps.pendingQueue?.() ?? [];
+    const availablePending = previousPending.filter(item => item.reference.state !== 'unavailable').length;
+    let slots = 4 - remainingAfterCurrent(queue.length + availablePending, deps.currentIndex());
+    if (slots <= 0 || queue.length + previousPending.length >= 256) {
+      stopSingle(selection, slots <= 0 ? 'queue-full' : 'queue-limit');
+      return { playable, pending };
+    }
+    const consumed = selection.seen.map(songIdentity);
+    const remaining = selection.pool?.filter(entry => !consumed.some(other => musicMatch(entry.reference.recording, other)));
+    const needsBatch = !remaining || (remaining.length <= 3 && selection.emptyBatches < 2 && Date.now() >= selection.nextBatchAt);
+    if (needsBatch) {
+      const recent = queue.slice(Math.max(0, deps.currentIndex() - 3), deps.currentIndex() + 1).map(item => item.song);
+      deps.setDiscoveryStatus?.('loading');
+      selection.trace('batch-start', { batchSize: 16, retryAfterEmpty: selection.emptyBatches });
+      const batch = observeDiscoveryBatch(selection.trace);
+      let songs: Song[];
+      try {
+        songs = await deps.singleCandidates?.(selection.seed, signal, deps.listener(), recent, [...selection.seen], batch.observe) ?? [];
+      } catch (error) {
+        batch.observe('provider-result', autoplayFailure(error));
+        songs = [];
+      }
+      if (signal.aborted) return { playable, pending };
+      selection.batchLimitation = batch.limitation();
+      const known = [...consumed, ...(remaining ?? []).map(entry => entry.reference.recording)];
+      const fresh = songs.filter(song => {
+        const identity = songIdentity(song);
+        if (known.some(other => musicMatch(identity, other))) return false;
+        known.push(identity);
+        return true;
+      });
+      selection.trace('batch-candidates', { candidates: songs.length, afterDeduplication: fresh.length, duplicateCount: songs.length - fresh.length });
+      selection.emptyBatches = fresh.length ? 0 : selection.emptyBatches + 1;
+      selection.nextBatchAt = Date.now() + 30_000 * Math.max(1, selection.emptyBatches);
+      selection.pool = [...(remaining ?? []), ...fresh.map(song => ({
+        song, contextId: selection.contextId,
+        reference: recordingReference(song, `${selection.contextId}:next:${selection.ordinal++}`, 'autoplay', 'unresolved'),
+      }))].slice(0, 16);
+    }
+    if (deps.canFillSingle?.() === false) return { playable, pending };
+    const previous = [...deps.queue(), ...(deps.pendingQueue?.() ?? [])];
+    const available = previous.filter(item => item.reference?.state !== 'unavailable').length;
+    slots = Math.max(0, 4 - remainingAfterCurrent(available, deps.currentIndex()));
+    const seen = [...selection.seen.map(songIdentity), ...previous.map(item => item.reference?.recording ?? songIdentity(item.song))];
+    const recentArtists = previous.slice(-5).map(item => normalizeName(item.song.artist.name));
+    let duplicates = 0, artistLimit = 0, audioUnavailable = 0, externalDisabled = 0;
+    for (const entry of selection.pool ?? []) {
+      if (playable.length + pending.length === slots) break;
+      const { song, reference } = entry;
+      const identity = reference.recording;
+      const artist = normalizeName(song.artist.name);
+      if (seen.some(other => musicMatch(identity, other))) { duplicates++; continue; }
+      if (recentArtists.slice(-5).filter(name => name === artist).length >= 2) { artistLimit++; continue; }
+      const resource = song.provenance.origin === 'server' && song.contentKind === 'song' ? deps.resolvePlayableSong(song) : null;
+      if (resource && playableOnly([resource]).length) {
+        if (previousPending.length || pending.length) pending.push(entry);
+        else playable.push({ ...resource, reference: { ...reference, state: 'ready' } });
+      } else if (song.provenance.origin === 'integration' && song.contentKind !== 'externalStream') {
+        if (!deps.canStageExternal?.()) { externalDisabled++; continue; }
+        pending.push(entry);
+      } else { audioUnavailable++; continue; }
+      recentArtists.push(artist);
+      seen.push(identity);
+    }
+    if (needsBatch || playable.length || pending.length) {
+      selection.trace('queue-filter', {
+        localReady: playable.length, references: pending.length, duplicates, artistLimit, audioUnavailable, externalDisabled,
+      });
+    }
+    selection.emptyStatus = selection.batchLimitation
+      ?? (externalDisabled ? 'external-disabled' : audioUnavailable ? 'audio-unavailable'
+        : selection.seen.length > 1 ? 'exhausted' : 'no-candidates');
+    return { playable, pending };
+  }
+
+  const coordinator: AutoplayCoordinator = {
+    setSingleSeed(seed, contextId, signal) {
+      clearSingle();
+      filling = undefined;
+      if (signal.aborted) return;
+      const controller = new AbortController();
+      // The first candidate request belongs to the playback intent until a new
+      // queue commits. Later refills belong to the already-committed selection.
+      const stop = () => {
+        if (!single?.pool && single?.controller === controller) controller.abort();
+      };
+      signal.addEventListener('abort', stop, { once: true });
+      controller.signal.addEventListener('abort', () => signal.removeEventListener('abort', stop), { once: true });
+      single = { seed, contextId, scope: deps.playbackScope?.(), controller, ready: false, seen: [seed],
+        emptyBatches: 0, nextBatchAt: 0, ordinal: 0, trace: autoplayTrace(contextId) };
+    },
+    confirmSingle(contextId) {
+      if (single?.contextId === contextId) single.ready = true;
+    },
+    clearSingle,
+    hasSingle: () => Boolean(activeSingle()),
+    isFilling: () => Boolean(filling),
+    setRadioSeed(seed, contextId) {
+      radio?.controller.abort();
+      filling = undefined;
+      radio = { seed, contextId, seen: new Set([seed.localId]), controller: new AbortController() };
+    },
+    clearRadio() {
+      if (radio) filling = undefined;
+      radio?.controller.abort();
+      radio = undefined;
+    },
+    hasRadio: () => Boolean(activeRadio()),
+    relatedTo,
 
     async fillQueueIfLow() {
-      if (filling) return;
-      filling = true;
+      if (filling || deps.queue()[deps.currentIndex()]?.song.contentKind === 'preview') return;
+      const attempt = Symbol();
+      filling = attempt;
+      const selection = activeSingle();
+      let mutating = false;
       try {
         // What this fill is a continuation *of*. Asking the tiers takes
         // several round trips, and a listener can start something else in
@@ -213,48 +430,84 @@ const keyOfResource = (resource: PlayableResource): string => entityKey(resource
         // which is why this asks whether the anchor is still *in* the queue
         // rather than still current.
         const anchor = deps.queue()[deps.currentIndex()] ?? null;
+        const scope = deps.playbackScope?.();
+        const queueGeneration = deps.queueGeneration?.();
 
-        const playable = await nextTracks();
-        if (!playable.length) return;
-
-        if (anchor && !deps.queue().some(r => r.song.localId === anchor.song.localId)) {
+        const radioSession = activeRadio();
+        if (selection && (!selection.ready || selection.scope !== scope || deps.canFillSingle?.() === false)) {
+          stopSingle(selection, !selection.ready ? 'seed-handoff-pending' : selection.scope !== scope ? 'scope-changed' : 'autoplay-not-eligible');
+          deps.setDiscoveryStatus?.();
+          return;
+        }
+        const { playable, pending } = selection ? await nextSingleTracks(selection) : {
+          playable: radioSession ? await nextRadioTracks(radioSession) : await nextTracks(), pending: [],
+        };
+        if (filling !== attempt || scope !== deps.playbackScope?.() || radioSession !== activeRadio() ||
+          selection !== activeSingle() || (selection && (selection.controller.signal.aborted || deps.canFillSingle?.() === false)) ||
+          queueGeneration !== deps.queueGeneration?.() ||
+          (anchor && !deps.queue().some(resource => resource.song.localId === anchor.song.localId))) {
+          selection?.trace('queue-rejected', { reason: 'stale-response' });
           deps.logWarning('autoplay fill discarded', { reason: 'the queue it was filling is gone' });
+          return;
+        }
+        if (!playable.length && !pending.length) {
+          if (selection) {
+            const atEnd = deps.queue().length - 1 <= deps.currentIndex() &&
+              !deps.pendingQueue?.().some(item => item.reference.state !== 'unavailable');
+            if (atEnd) {
+              deps.setDiscoveryStatus?.(selection.emptyStatus);
+              stopSingle(selection, selection.emptyStatus ?? 'no-candidates');
+              if (selection.emptyStatus === 'temporarily-unavailable' && selection.emptyBatches === 1 &&
+                Date.now() < selection.nextBatchAt && !selection.retry) {
+                selection.retry = setTimeout(() => {
+                  selection.retry = undefined;
+                  if (selection === activeSingle() && queueGeneration === deps.queueGeneration?.()) void coordinator.fillQueueIfLow();
+                }, Math.max(0, selection.nextBatchAt - Date.now()));
+              }
+            } else deps.setDiscoveryStatus?.();
+          }
           return;
         }
 
         const insertAt = deps.queue().length;
-        deps.setQueue([...deps.queue(), ...playable]);
-        // Tagged so Smart Shuffle can tell these from the listener's own
-        // selection. Keyed by where they landed, because a queue can be
-        // topped up many times and each stretch is its own context.
-        deps.setSegments(tagSegment(deps.segments(), insertAt, playable.length, {
-          kind: 'autoplay-fill',
-          contextId: `autoplay-${insertAt}`,
-        }));
-        deps.backend().addMediaItems(deps.toMediaItems(playable));
+        mutating = true;
+        if (selection) selection.seen.push(...[...playable, ...pending].map(track => track.song));
+        if (radioSession) playable.forEach(track => radioSession.seen.add(track.song.localId));
+        deps.stageRecordings?.(pending);
+        if (playable.length) {
+          deps.setQueue([...deps.queue(), ...playable]);
+          deps.setSegments(tagSegment(deps.segments(), insertAt, playable.length, {
+            kind: 'autoplay-fill',
+            contextId: selection?.contextId ?? radioSession?.contextId ?? `autoplay-${insertAt}`,
+          }));
+          deps.backend().addMediaItems(deps.toMediaItems(playable));
+        }
         deps.bumpQueue();
+        if (selection) {
+          selection.lastStop = undefined;
+          deps.setDiscoveryStatus?.();
+          selection.trace('queue-commit', { added: playable.length + pending.length, native: playable.length,
+            unresolved: pending.length, external: pending.filter(entry => entry.song.provenance.origin === 'integration').length });
+        }
       } catch (error) {
         // Autoplay failing is the music stopping at the end of the queue,
         // which is also what happens without the feature. Not worth a toast.
-        deps.logWarning('autoplay fill failed', { detail: detailOf(error) });
+        if (selection) {
+          selection.trace(mutating ? 'queue-mutation-error' : 'discovery-error', autoplayFailure(error));
+          if (selection === activeSingle()) {
+            deps.setDiscoveryStatus?.(mutating ? 'audio-unavailable' : 'temporarily-unavailable');
+          }
+        } else deps.logWarning('autoplay fill failed', { detail: detailOf(error) });
       } finally {
-        filling = false;
+        if (filling === attempt) filling = undefined;
       }
-    },
-
-    async relatedTo(song: Song, count: number) {
-      const provider = resolveQueueFillProvider(deps.providers());
-      if (!provider) return null;
-      // The seed is excluded from its own results: a provider returning the
-      // song you asked about would put it in the queue twice, since the caller
-      // places it first itself.
-      return fetchExtension(provider, [{ song }], [song.localId], count);
     },
 
     async injectSmartShuffleTracks(wasPlaying: boolean, savedPosition: number) {
       try {
+        const generation = deps.playbackGeneration?.();
         const playable = await nextTracks();
-        if (!playable.length) return;
+        if (!playable.length || generation !== deps.playbackGeneration?.()) return;
 
         // The prefix is what has already been heard, and it stays put:
         // reshuffling it would replay tracks the listener has just finished.
@@ -286,4 +539,5 @@ const keyOfResource = (resource: PlayableResource): string => entityKey(resource
       }
     },
   };
+  return coordinator;
 }

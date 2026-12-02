@@ -20,7 +20,7 @@ import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
 import type { Playlist } from '@/domain/entities/Playlist';
 import type { Song } from '@/domain/entities/Song';
-import type { SearchResult } from '@/features/search/searchRanking';
+import { searchText, type SearchResult } from '@/features/search/searchRanking';
 
 /** Searchable external entity types. Playlists remain library-only. */
 export type SearchEntityType = 'song' | 'album' | 'artist';
@@ -30,16 +30,16 @@ export const ALL_SEARCH_ENTITY_TYPES: SearchEntityType[] = ['song', 'album', 'ar
 // --- result mapping: library entity -> SearchResult -------------------------
 
 function albumToResult(
-  album: { id: string; title: string; subtext: string; cover: CoverSource },
+  album: { id: string; title: string; subtext: string; cover: CoverSource; externalIds: Album['externalIds']; releaseType: Album['releaseType'] },
   isDownloaded: boolean
 ): SearchResult {
-  return { id: album.id, title: album.title, subtext: album.subtext, cover: album.cover, type: 'album', source: 'local', isDownloaded };
+  return { id: album.id, title: album.title, subtext: album.subtext, artistName: album.subtext, cover: album.cover, externalIds: album.externalIds, releaseType: album.releaseType, type: 'album', source: 'local', isDownloaded };
 }
 
 function artistToResult(
-  artist: { id: string; name: string; subtext: string; cover: CoverSource }
+  artist: { id: string; name: string; subtext: string; cover: CoverSource; externalIds: Artist['externalIds'] }
 ): SearchResult {
-  return { id: artist.id, title: artist.name, subtext: artist.subtext, cover: artist.cover, type: 'artist', source: 'local', isDownloaded: true };
+  return { id: artist.id, title: artist.name, subtext: artist.subtext, cover: artist.cover, externalIds: artist.externalIds, type: 'artist', source: 'local', isDownloaded: false };
 }
 
 /**
@@ -52,10 +52,14 @@ function artistToResult(
  * arrives without one.
  */
 function songToResult(
-  song: { id: string; title: string; artist: string; cover: CoverSource },
+  song: Song,
   isDownloaded: boolean
 ): SearchResult {
-  return { id: song.id, title: song.title, subtext: song.artist, cover: song.cover, type: 'song', source: 'local', isDownloaded };
+  return {
+    id: song.nativeId, title: song.title, subtext: song.artist.name, artistName: song.artist.name,
+    albumTitle: song.album.title, durationSeconds: song.durationSeconds,
+    cover: song.cover, externalIds: song.externalIds, type: 'song', source: 'local', isDownloaded,
+  };
 }
 
 function playlistToResult(
@@ -73,10 +77,9 @@ function playlistToResult(
 const albumSubtext = (album: Album): string => album.artist.name;
 const playlistSubtext = (playlist: Playlist): string => playlist.description ?? '';
 
-const albumSearchRow = (album: Album) => ({ id: album.nativeId, title: album.title, subtext: albumSubtext(album), cover: album.cover });
-const artistSearchRow = (artist: Artist) => ({ id: artist.nativeId, name: artist.name, subtext: '', cover: artist.cover });
+const albumSearchRow = (album: Album) => ({ id: album.nativeId, title: album.title, subtext: albumSubtext(album), cover: album.cover, externalIds: album.externalIds, releaseType: album.releaseType });
+const artistSearchRow = (artist: Artist) => ({ id: artist.nativeId, name: artist.name, subtext: '', cover: artist.cover, externalIds: artist.externalIds });
 const playlistSearchRow = (playlist: Playlist) => ({ id: playlist.nativeId, title: playlist.title, subtext: playlistSubtext(playlist), cover: playlist.cover });
-const songSearchRow = (song: Song) => ({ id: song.nativeId, title: song.title, artist: song.artist.name, cover: song.cover });
 
 /** Pre-lowercased library indices, built once per library change rather than
  *  once per keystroke — see `SearchContext`'s `searchIndex` memo. */
@@ -111,33 +114,33 @@ export function searchPlaylistIndexLeg(
   query: string,
   downloaded: DownloadedIds
 ): SearchResult[] {
-  const lowerQuery = query.toLowerCase();
+  const terms = searchText(query).split(' ');
   return searchIndex.playlists
-    .filter(({ lc }) => lc.includes(lowerQuery))
-    .slice(0, 3)
+    .filter(({ lc }) => terms.every(term => lc.includes(term)))
+    .slice(0, 16)
     .map(({ item }) => playlistToResult(playlistSearchRow(item), downloaded.playlists.has(item.nativeId)));
 }
 
 /** The on-device index leg: local, synchronous, always available. */
 export function searchLibraryLeg(searchIndex: SearchIndex, query: string, downloaded: DownloadedIds): SearchResult[] {
-  const lowerQuery = query.toLowerCase();
+  const terms = searchText(query).split(' ');
 
   const albumResults = searchIndex.albums
-    .filter(({ lc }) => lc.includes(lowerQuery))
-    .slice(0, 5)
+    .filter(({ lc }) => terms.every(term => lc.includes(term)))
+    .slice(0, 20)
     .map(({ item }) => albumToResult(albumSearchRow(item), downloaded.albums.has(item.nativeId)));
 
   const artistResults = searchIndex.artists
-    .filter(({ lc }) => lc.includes(lowerQuery))
-    .slice(0, 3)
+    .filter(({ lc }) => terms.every(term => lc.includes(term)))
+    .slice(0, 16)
     .map(({ item }) => artistToResult(artistSearchRow(item)));
 
   const playlistResults = searchPlaylistIndexLeg(searchIndex, query, downloaded);
 
   const songResults = searchIndex.tracks
-    .filter(({ lc }) => lc.includes(lowerQuery))
-    .slice(0, 5)
-    .map(({ item }) => songToResult(songSearchRow(item), downloaded.tracks.has(item.nativeId)));
+    .filter(({ lc }) => terms.every(term => lc.includes(term)))
+    .slice(0, 20)
+    .map(({ item }) => songToResult(item, downloaded.tracks.has(item.localId) || downloaded.tracks.has(item.nativeId)));
 
   return [...songResults, ...albumResults, ...artistResults, ...playlistResults];
 }
@@ -153,28 +156,15 @@ export async function searchServerLeg(searchApi: ServerSearchApi, query: string,
   if (!searchApi) return [];
   const { albums = [], artists = [], songs = [] } = await searchApi.search(query);
   return [
-    ...songs.map(song => songToResult(songSearchRow(song), downloaded.tracks.has(song.nativeId))),
+    ...songs.map(song => songToResult(song, downloaded.tracks.has(song.localId) || downloaded.tracks.has(song.nativeId))),
     ...albums.map(album => albumToResult(albumSearchRow(album), downloaded.albums.has(album.nativeId))),
     ...artists.map(artist => artistToResult(artistSearchRow(artist))),
   ];
 }
 
 /**
- * The "Other sources" leg. Fans the query out to every requested source in
- * parallel through its own `search()` capability and concatenates the
- * results with each source's own id intact as `externalSource` — never
- * merged into one undifferentiated list, and never merged with the library
- * legs above (see `src/contexts/searchLegs.ts#planSearchLegs`).
- *
- * Deliberately does not merge across sources: a MusicBrainz release group
- * and a Deezer album for the same record are two different editions/ids with
- * no shared key to merge on here (no ISRC/UPC cross-match computed at query
- * time), so collapsing them would either drop a real edition or guess at a
- * match with no confidence signal. Keeping them as separate, source-labelled
- * rows is the conservative choice the locked design calls for ("keep
- * editions/recordings and ambiguous matches separate"). `dedupeAndSort`'s
- * existing key (`source:type:id`) still collapses true duplicates — the same
- * source returning the same id twice.
+ * Each enabled catalogue publishes independently. The feed reconciles its metadata
+ * after mapping and preserves ambiguous identities.
  */
 export async function searchExternalLeg(
   sourceIds: string[],
@@ -213,7 +203,8 @@ export async function searchExternalLeg(
         id: entity.nativeId, title: entity.title, subtext: subtitle,
         cover: entity.cover, type: 'song', source: 'external',
         externalSource: providerId, externalIds: entity.externalIds,
-        isDownloaded: false, song: entity,
+        isDownloaded: false, song: entity, artistName: entity.artist.name, albumTitle: entity.album.title,
+        durationSeconds: entity.contentKind === 'preview' && entity.durationSeconds <= 30 ? undefined : entity.durationSeconds,
       });
     }
     for (const { entity, subtitle } of found.artists) {

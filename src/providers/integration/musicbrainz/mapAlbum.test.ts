@@ -24,11 +24,17 @@ describe('mapAlbum', () => {
       provenance: { origin: 'integration', providerId: 'musicbrainz' },
       externalIds: { mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37', mbidType: 'release-group' },
       title: 'Discovery',
-      cover: {
-        kind: 'coverartarchive',
+      cover: { kind: 'none', subject: {
+        kind: 'album',
+        title: 'Discovery',
+        artistName: 'Daft Punk',
         mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37',
         mbidType: 'release-group',
-      },
+        exact: true,
+        year: 2001,
+        releaseType: 'album',
+        deezerFallback: true,
+      } },
       artist: {
         localId: 'local:artist:ext:musicbrainz:056e4f3e-d505-4dad-8ec1-d04f521cbb56',
         nativeId: '056e4f3e-d505-4dad-8ec1-d04f521cbb56',
@@ -49,6 +55,23 @@ describe('mapAlbum', () => {
   it('records the id as a release-group MBID, since this adapter never fetches a release on its own', () => {
     expect(mapAlbum(fullDto, { provenance }).externalIds)
       .toEqual({ mbid: 'e0be0716-0d95-3007-a562-e6e86fdbcc37', mbidType: 'release-group' });
+  });
+
+  it('does not treat MusicBrainz CAA front metadata as a verified image', () => {
+    const mapped = mapAlbum({ ...fullDto, 'cover-art-archive': { front: true } }, { provenance });
+    expect(mapped.cover).toEqual({ kind: 'none', subject: expect.objectContaining({
+      kind: 'album', exact: true, mbidType: 'release-group',
+    }) });
+    expect(mapped.cover).toEqual(expect.objectContaining({
+      subject: expect.not.objectContaining({ archiveFront: true }),
+    }));
+  });
+
+  it('does not allow a title-based Deezer fallback for edition-qualified or incomplete release groups', () => {
+    const live = mapAlbum({ ...fullDto, 'secondary-types': ['Live'] }, { provenance });
+    const incomplete = mapAlbum({ ...fullDto, 'first-release-date': undefined }, { provenance });
+    expect(live.cover).toEqual({ kind: 'none', subject: expect.not.objectContaining({ deezerFallback: true }) });
+    expect(incomplete.cover).toEqual({ kind: 'none', subject: expect.not.objectContaining({ deezerFallback: true }) });
   });
 
   it('is external — a resolved MusicBrainz release-group is not one the user owns', () => {
@@ -84,7 +107,10 @@ describe('mapAlbum', () => {
       provenance: { origin: 'integration', providerId: 'musicbrainz' },
       externalIds: { mbid: 'rg-1', mbidType: 'release-group' },
       title: 'Untitled',
-      cover: { kind: 'coverartarchive', mbid: 'rg-1', mbidType: 'release-group' },
+      cover: { kind: 'none', subject: {
+        kind: 'album', title: 'Untitled', artistName: 'Unknown Artist', mbid: 'rg-1',
+        mbidType: 'release-group', exact: true,
+      } },
       artist: {
         localId: 'local:artist:ext:musicbrainz:',
         nativeId: '',

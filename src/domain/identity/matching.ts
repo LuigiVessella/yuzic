@@ -83,6 +83,10 @@ export function sharedIdentifier(a: ExternalIds, b: ExternalIds): MatchReason | 
   return null;
 }
 
+/** Equality in the catalogue namespace, independent of other identifier fields. */
+export const sharedCatalogueId = (a: ExternalIds, b: ExternalIds): boolean =>
+  Boolean(a.deezerId && a.deezerId === b.deezerId);
+
 /** Same names must not override known, different MusicBrainz entities. */
 export function conflictingMbid(a: ExternalIds, b: ExternalIds): boolean {
   return !!(a.mbid && b.mbid && a.mbid !== b.mbid && a.mbidType === b.mbidType);

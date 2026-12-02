@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
 
@@ -26,6 +26,7 @@ import { useLatestRef } from './useLatestRef';
 import type { PlaybackResources } from './usePlaybackResources';
 import type { PlaybackServices } from './usePlaybackServices';
 import { log } from '@/features/diagnostics/log';
+import { capturePreviewRecovery } from './previewRecovery';
 
 export type LoadQueue = (
   resources: PlayableResource[],
@@ -45,7 +46,9 @@ export type PlaybackEngine = ReturnType<typeof usePlaybackEngine>;
 export function usePlaybackEngine(
   session: PlaybackSession,
   resources: PlaybackResources,
-  services: PlaybackServices
+  services: PlaybackServices,
+  canStageExternal = false,
+  recoverBridgeEnd?: (mediaId: string) => boolean,
 ) {
   const { t } = useTranslation();
   const { sink, sinkLoadQueue } = usePlaybackSink();
@@ -53,10 +56,12 @@ export function usePlaybackEngine(
   const activeServer = useLatestRef(useSelector(selectActiveServerId));
   const [connectionInterrupted, setConnectionInterrupted] = useState(false);
   const sinkRef = useLatestRef(sink);
-  const autoplayEnabled = useLatestRef(useSelector(selectAutoplayEnabled));
+  const autoplayOn = useSelector(selectAutoplayEnabled);
+  const stageExternal = useLatestRef(canStageExternal);
+  const autoplayEnabled = useLatestRef(autoplayOn);
   const playbackSpeeds = useLatestRef(useSelector(selectPlaybackSpeeds));
   const activeMediaItem = usePlayerActiveItem();
-  const { toMediaItems, resolve, queueFillProviders } = resources;
+  const { toMediaItems, resolve, queueFillProviders, radioCandidates, singleCandidates } = resources;
   const {
     scrobble, nowPlaying, bookmarks, queueSync, persistence, resetLastScrobbled, markInterrupted,
   } = services;
@@ -96,6 +101,11 @@ export function usePlaybackEngine(
     if (play) backend.play();
   }, [resetLastScrobbled, session, sinkLoadQueue, sinkRef, toMediaItems]);
   const loadQueueRef = useLatestRef(loadQueue);
+  const previewRecovery = useRef<ReturnType<typeof capturePreviewRecovery>>(undefined);
+  const checkpointPreview = useCallback((song: Song) => {
+    previewRecovery.current = ownsPlayback(sinkRef.current) ? undefined
+      : capturePreviewRecovery(session, song.localId, getBackend().getProgress().position);
+  }, [session, sinkRef]);
 
   /*
    Through a ref, like `loadQueue` above and for the same reason.
@@ -113,6 +123,16 @@ export function usePlaybackEngine(
   /** Autoplay and Smart Shuffle: both extend the queue with tracks nobody chose. */
   const autoplay = useMemo(() => createAutoplayCoordinator({
     listener: () => listenerRef.current,
+    playbackGeneration: session.playbackGeneration,
+    queueGeneration: session.queueGeneration,
+    playbackScope: () => `${activeServer.current ?? ''}:${sinkRef.current.kind}`,
+    singleCandidates: (seed, signal, model, recent, exclude, trace) => singleCandidates.current(seed, signal, model, recent, exclude, trace),
+    pendingQueue: session.pendingQueue,
+    stageRecordings: session.stageRecordings,
+    canStageExternal: () => stageExternal.current,
+    setDiscoveryStatus: session.setDiscoveryStatus,
+    canFillSingle: () => autoplayEnabled.current && sinkRef.current.kind === 'local' && session.repeatMode() !== 'one',
+    radioCandidates: (seed, signal) => radioCandidates.current(seed, signal),
     backend: getBackend,
     providers: () => queueFillProviders.current,
     queue: session.queue,
@@ -126,11 +146,22 @@ export function usePlaybackEngine(
     loadQueue: (queue, startIndex, play, seekToPosition) =>
       loadQueueRef.current(queue, startIndex, play, seekToPosition),
     logWarning: (message, fields) => log.playback.warn(message, fields),
-  }), [loadQueueRef, listenerRef, queueFillProviders, resolve, session, toMediaItems]);
+  }), [activeServer, autoplayEnabled, loadQueueRef, listenerRef, queueFillProviders, radioCandidates, resolve, session, singleCandidates, sinkRef, stageExternal, toMediaItems]);
   const autoplayRef = useLatestRef(autoplay);
+  useEffect(() => {
+    if (autoplayOn && autoplay.hasSingle()) void autoplay.fillQueueIfLow();
+  }, [autoplay, autoplayOn, canStageExternal]);
 
   const removeFailedCurrentTrack = useCallback(() => {
     const backend = getBackend();
+    const restored = previewRecovery.current?.restore();
+    previewRecovery.current = undefined;
+    if (restored) {
+      void loadQueue(restored.queue, restored.index, restored.playing, restored.position)
+        .catch(() => notify.error(t('common.playbackError')));
+      notify.error(t('common.playbackError'));
+      return;
+    }
     const failedIndex = session.currentIndex();
     const queue = session.queue();
     const nextQueue = queue.filter((_, index) => index !== failedIndex);
@@ -155,7 +186,7 @@ export function usePlaybackEngine(
     backend.removeMediaItem(failedIndex);
     backend.skipToIndex(nextIndex);
     backend.play();
-  }, [session]);
+  }, [loadQueue, session, t]);
 
   /**
    * Failure handling: what has already been retried, how many stalls a song
@@ -200,7 +231,25 @@ export function usePlaybackEngine(
         // stream is recorded as a skip, and the app concludes the listener
         // dislikes whatever was playing when their connection went.
         const failed = session.currentResource();
+        if (event.id && event.id === previewRecovery.current?.previewId && !previewRecovery.current.isCurrent()) return;
+        if (failed?.song.contentKind === 'preview' && event.id &&
+          event.id !== failed.song.localId && event.id !== failed.song.nativeId) return;
         if (failed) markInterrupted(failed.song.nativeId);
+        if (event.operation === 'endedEarly' && failed?.song.contentKind === 'externalStream' &&
+          event.id === failed.song.localId) {
+          if (recoverBridgeEnd?.(event.id)) {
+            log.playback.warn('interrupted bridge audio; recovering next track', { operation: event.operation });
+          } else {
+            // Exhausted or absent successors must not fall through to the
+            // generic transient-track removal, which also clears pending rows.
+            getBackend().pause();
+            session.setIsPlaying(false);
+            session.setBuffering(false);
+            session.setContinuationStatus({ state: 'unavailable' });
+            notify.error(t('common.playbackError'));
+          }
+          return;
+        }
         eventsRef.current.onError(event);
         return;
       }
@@ -208,7 +257,11 @@ export function usePlaybackEngine(
         session.setBuffering(event.buffering);
         // The one signal that a track really opened — see `onPlaying` for why
         // a track change is not it.
-        if (event.playing) eventsRef.current.onPlaying();
+        if (event.playing) {
+          if (previewRecovery.current?.isCurrent() &&
+            getBackend().getActiveMediaItem()?.mediaId === previewRecovery.current.previewId) previewRecovery.current = undefined;
+          eventsRef.current.onPlaying();
+        }
         return;
       case 'queueChange': {
         // The engine's queue moved, so take its answer. Edits made in the app
@@ -224,7 +277,7 @@ export function usePlaybackEngine(
         return;
       }
     }
-  }), [eventsRef, markInterrupted, session]);
+  }), [eventsRef, markInterrupted, recoverBridgeEnd, session, t]);
 
   /**
    * A track starting is several separate things, and `playbackCoordinator` owns
@@ -257,7 +310,7 @@ export function usePlaybackEngine(
     submitNowPlaying: song => nowPlaying.current(song),
     syncServerQueue: (queue, nativeId, positionMs) => { void queueSync.current.save(queue, nativeId, positionMs); },
 
-    autoplayEnabled: () => autoplayEnabled.current,
+    autoplayEnabled: () => autoplayEnabled.current || autoplayRef.current.hasRadio(),
     isFilling: () => autoplayRef.current.isFilling(),
     fillQueueIfLow: () => { void autoplayRef.current.fillQueueIfLow(); },
   }), [autoplayEnabled, autoplayRef, bookmarks, nowPlaying, persistence, playbackSpeeds, queueSync, captureScrobble, session]);
@@ -267,5 +320,5 @@ export function usePlaybackEngine(
     coordinatorRef.current.onActiveTrackChanged(activeMediaItem);
   }, [activeMediaItem, coordinatorRef]);
 
-  return { loadQueueRef, scrobbleOutgoing, autoplay, connectionInterrupted, retryConnection, clearConnectionRetry };
+  return { loadQueueRef, scrobbleOutgoing, autoplay, connectionInterrupted, retryConnection, clearConnectionRetry, checkpointPreview };
 }

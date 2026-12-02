@@ -10,6 +10,7 @@ const defaultEntry: PerServerListenBrainzState = {
   username: '',
   isAuthenticated: false,
   scrobbleEnabled: true,
+  metadataLookupEnabled: false,
 };
 
 const selectListenBrainzForActiveServer = createSelector(
@@ -26,6 +27,11 @@ export const selectListenBrainzUsername = createSelector(
 export const selectListenBrainzAuthenticated = createSelector(
   [selectListenBrainzForActiveServer],
   (entry) => entry.isAuthenticated
+);
+
+export const selectListenBrainzMetadataLookupEnabled = createSelector(
+  [selectListenBrainzForActiveServer],
+  (entry) => entry.metadataLookupEnabled ?? false
 );
 
 /** Where one server's ListenBrainz user token lives in the keystore. */

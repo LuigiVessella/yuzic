@@ -11,6 +11,7 @@ import { useIsOffline } from '@/features/connectivity/useIsOffline';
 import { useSimilarityService } from '@/providers/registry/similarityService';
 import { generateSimilarPlaylistForSong } from '@/features/playlist/generateSimilarPlaylist';
 import { usePlayingState, usePlayingActions } from '@/features/playback/PlayingContext';
+import { usePreviewPlayer } from '@/features/playback/usePreviewPlayer';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
 import { useStarredSongs } from '@/features/library/useStarredSongs';
 import { useStarSong } from '@/features/library/useStarSong';
@@ -45,7 +46,7 @@ export function useSongLibraryActions(
   const sleepTimer = useSleepTimer();
   const ratingsAvailable = useRatingsAvailable();
   const rating = useRating(song);
-  const { addToQueue, playNext, playSimilar } = usePlayingActions();
+  const { addToQueue, playNext, startSongRadio } = usePlayingActions();
   const instantMixInFlightRef = useRef(false);
 
   const { songs: starredSongs } = useStarredSongs();
@@ -123,7 +124,7 @@ export function useSongLibraryActions(
       instantMix: async () => {
         if (instantMixInFlightRef.current) return;
         instantMixInFlightRef.current = true;
-        try { await playSimilar(song); } catch { notify.error(t('songOptions.toasts.instantMixFailed')); } finally {
+        try { await startSongRadio(song); } catch { notify.error(t('songOptions.toasts.instantMixFailed')); } finally {
           instantMixInFlightRef.current = false; opts.close();
         }
       },
@@ -136,7 +137,7 @@ export function useSongLibraryActions(
 
 export function useSongExternalActions(
   song: Song,
-  opts: { albumTitle: string; albumArtist: string; onPlay?: () => void; close: () => void; openAlbumGet: () => void; openTrackGet: () => void }
+  opts: { albumTitle: string; albumArtist: string; previewUrl?: string; close: () => void; openAlbumGet: () => void; openTrackGet: () => void }
 ) {
   const { t } = useTranslation();
   const { colors } = useTheme();
@@ -148,12 +149,21 @@ export function useSongExternalActions(
   // here as everywhere else (features/library/localFirst).
   const { localSong } = useLocalFirst();
   const isInLibrary = localSong(song) !== null;
+  const { playRecording } = usePlayingActions();
+  const { toggle: playPreview } = usePreviewPlayer();
+  const previewUrl = opts.previewUrl ?? (song.contentKind === 'preview' ? song.streamId : undefined);
+  const canPlay = song.contentKind !== 'externalStream';
 
   const ctx: SongExternalActionContext = {
-    kind: 'song', origin: 'external', song, t, colors, close: opts.close, onPlay: opts.onPlay,
+    kind: 'song', origin: 'external', song, t, colors, close: opts.close, canPlay, canPreview: canPlay && !!previewUrl,
     isWanted, isInLibrary, canDownload, canDownloadTrack,
     handlers: {
-      play: () => { opts.close(); opts.onPlay?.(); },
+      play: () => { opts.close(); void playRecording(song); },
+      preview: () => {
+        if (!previewUrl) return;
+        opts.close();
+        void playPreview(song, previewUrl);
+      },
       // The album's cover, not the song's own: a track want is looked up as
       // the record it is on, which is the only thing an artwork archive has a
       // picture of.

@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo } from 'react';
+import { RECORDING_AFFINITY_SOURCE } from '@/providers/registry/recommendationSources';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { fetchMadeForYouMixes, LISTENERS_HOME_USE, selectListenersAccountName, type CreatedForMixType } from '@/providers/registry/homeDiscovery';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
-import { useSongActionSheets } from '@/features/entity-actions/SongActionSheetContext';
+import { reportRecommendation } from '@/features/diagnostics/recommendations';
 import { QueryKeys } from '@/state/query/queryKeys';
 import { selectSourceUse } from '@/features/settings/sources/state';
 import SectionShelfHeader from './SectionShelfHeader';
@@ -52,13 +53,17 @@ const MAX_TRACKS = 10;
  */
 export default function LBCreatedForSection({ sectionKey, mixType, refreshKey = 0 }: Props) {
   const { t } = useTranslation();
-  const { playSongs } = usePlayingActions();
+  const { playRecording, playSongs } = usePlayingActions();
   const { preferLocalSong } = useLocalFirst();
-  const { openSongOptions } = useSongActionSheets();
   const discoveryEnabled = useSelector(selectSourceUse(LISTENERS_HOME_USE));
   const username = useSelector(selectListenersAccountName);
 
   const enabled = discoveryEnabled && Boolean(username);
+  useEffect(() => {
+    if (mixType === 'daily-jams' && !enabled) {
+      reportRecommendation(RECORDING_AFFINITY_SOURCE, 'jams', discoveryEnabled ? 'not-configured' : 'disabled');
+    }
+  }, [discoveryEnabled, enabled, mixType]);
 
   const query = useQuery({
     queryKey: [QueryKeys.LbCreatedForPlaylists, username || '', refreshKey],
@@ -83,7 +88,7 @@ export default function LBCreatedForSection({ sectionKey, mixType, refreshKey = 
     const song = data[startIndex];
     if (!song) return;
     if (song.provenance.origin !== 'server') {
-      openSongOptions(song);
+      await playRecording(song);
       return;
     }
     try {
@@ -91,7 +96,7 @@ export default function LBCreatedForSection({ sectionKey, mixType, refreshKey = 
     } catch {
       notify.error(t('library.collection.playFailed'));
     }
-  }, [playSongs, data, playable, openSongOptions, mixType, t]);
+  }, [playRecording, playSongs, data, playable, mixType, t]);
 
   const renderSong = useCallback((song: Song, index: number) => (
     <SongRow

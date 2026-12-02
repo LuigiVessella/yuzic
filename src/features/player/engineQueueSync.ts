@@ -48,10 +48,12 @@ export function createEngineQueueSync(deps: {
   ): Promise<boolean> {
     try {
       const api = load();
+      const before = getShadow().queue;
       const [tracks, activeIndex] = await Promise.all([api.getQueue(), api.getActiveIndex()]);
       // See `adoptEngineQueue` below for why a setup-time read may only fill
       // a shadow that is still empty.
       if (onlyIntoEmptyShadow && (getShadow().queue.length > 0 || tracks.length === 0)) return false;
+      if (getShadow().queue !== before) return false;
       setShadow(reconcileQueue(getShadow(), tracks, activeIndex));
     } catch {
       return false;
@@ -100,7 +102,23 @@ export function createEngineQueueSync(deps: {
       emit({ type: 'trackChange', index });
       return;
     }
-    void reconcileWithEngine().then(() => emit({ type: 'trackChange', index: getShadow().activeIndex }));
+    void reconcileWithEngine().then(adopted => {
+      const current = getShadow();
+      if (adopted && (!id || current.queue[current.activeIndex]?.mediaId === id)) {
+        emit({ type: 'trackChange', index: current.activeIndex });
+      }
+    });
+  }
+
+  function recoverNativeTrack(id: string) {
+    const shadow = getShadow();
+    const index = shadow.queue.findIndex(item => item.mediaId === id);
+    if (index < 0 || shadow.queue.findIndex((item, at) => at > index && item.mediaId === id) >= 0) return false;
+    if (shadow.activeIndex !== index) {
+      setShadow({ ...shadow, activeIndex: index });
+      emit({ type: 'trackChange', index });
+    }
+    return true;
   }
 
   return {
@@ -108,6 +126,7 @@ export function createEngineQueueSync(deps: {
     adoptEngineQueue,
     markEngineQueueKnown,
     reportTrackChange,
+    recoverNativeTrack,
     engineQueueKnown: () => engineQueueChecked,
   };
 }
