@@ -4,6 +4,9 @@ Studi preservati con il loro contesto originale. I riferimenti a fasi sospese
 o priorità precedenti descrivono il momento dello studio; per lo stato attuale
 vale la [roadmap](../roadmap/current.md).
 
+- [6C.1 Home + Settings](6C.1-Home-Settings-Implementation.md): implementazione
+  e test; [integrazione 6B](../phases/Yuzic-6B-6C-Reconciliation-20261204.md)
+  verificata, 6C resta in sviluppo.
 - [6C: visual baseline](6c-visual-baseline.md): mappa delle otto schermate,
   evidenze locali e lacune; preparazione isolata, nessuna UI modificata.
 - [Studio implementato](../studio-ui.md): convenzioni correnti, mantenute al

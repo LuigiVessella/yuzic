@@ -1,5 +1,8 @@
 # Report delle milestone
 
+- [Riconciliazione 6B → 6C](Yuzic-6B-6C-Reconciliation-20261204.md): merge,
+  gate integrati e handoff Qwen nel worktree 6C esistente.
+
 - [6B Native Autonomous Playback](Yuzic-6B-Native-Playback-Report.md): chiusa
   per lo scope attuale con limiti noti; tre incrementi e Repeat One/All r2.
 

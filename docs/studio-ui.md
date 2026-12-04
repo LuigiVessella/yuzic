@@ -10,6 +10,16 @@ Home puts recommendations and actual mixes directly after resumption.
 Downloaded and library labels describe availability, and album-level play
 for a browsed release explicitly identifies the library subset.
 
+## 6C.1 Home and Settings
+
+Home now uses the same quiet eyebrow for library and discovery groups; shelf
+titles remain the content headings. Settings root groups existing rows into
+Normal, Advanced, Developer Diagnostics and About. Consent-bearing rows stay
+reachable; no visibility preference or Labs master toggle is persisted. See
+[implementation](design/6C.1-Home-Settings-Implementation.md) and
+[integration gates](phases/Yuzic-6B-6C-Reconciliation-20261204.md).
+On-device visual/accessibility validation remains pending.
+
 ## Presentation
 
 - Home retains its sections, ordering, pagination and settings. Quick Picks
