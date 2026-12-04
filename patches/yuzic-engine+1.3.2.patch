@@ -1,45 +1,5 @@
-diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
-index 2957ef68..c7476a14 100644
---- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
-+++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
-@@ -1,5 +1,6 @@
- package dev.yuzic.engine
- 
-+import android.app.PendingIntent
- import android.content.ContentResolver
- import android.content.Intent
- import android.net.Uri
-@@ -226,8 +227,17 @@ class PlaybackService : MediaLibraryService() {
-       // The queue decides part of the command set, so the module needs a way to
-       // say "ask again" when it changes something the player cannot see.
-       onCommandsMayHaveChanged = { enginePlayer.notifyAvailableCommandsChanged() }
-+      // Both the notification and lock-screen media UI use this session activity.
-+      // Resolve the host launcher instead of hardcoding a package or Activity.
-+      val launchActivity = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
-+        PendingIntent.getActivity(
-+          this, 0, intent,
-+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-+        )
-+      }
-       val librarySession = MediaLibrarySession.Builder(this, enginePlayer, LibraryCallback())
-         .setId(SESSION_ID)
-+        .apply { launchActivity?.let { setSessionActivity(it) } }
-         .build()
-       session = librarySession
-       onBrowseTreeChanged = {
-@@ -243,7 +253,9 @@ class PlaybackService : MediaLibraryService() {
-       }
-     }
- 
--    resumptionStore = ResumptionStore.forContext(this)
-+    val resume = ResumptionStore.forContext(this)
-+    resumptionStore = resume
-+    Thread { resume.load() }.apply { name = "yuzic-engine-resume-migration" }.start()
-     restoreBrowseTree()
-     // The advance, the crossfade and the progress clock all hang off this, and
-     // a car can start playback with no host to call `setup`.
 diff --git a/node_modules/yuzic-engine/android/src/main/cpp/CMakeLists.txt b/node_modules/yuzic-engine/android/src/main/cpp/CMakeLists.txt
-index 697519ff..82a5858b 100644
+index 697519f..82a5858 100644
 --- a/node_modules/yuzic-engine/android/src/main/cpp/CMakeLists.txt
 +++ b/node_modules/yuzic-engine/android/src/main/cpp/CMakeLists.txt
 @@ -65,12 +65,20 @@ if(APPLE AND NOT ANDROID)
@@ -82,7 +42,7 @@ index 697519ff..82a5858b 100644
  target_include_directories(yuzic_alac_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
    "${FFMPEG_INCLUDE}" "${FFMPEG_BUILD}")
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
-index e4ceaa14..918266f9 100644
+index e4ceaa1..e75ca5b 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
 @@ -22,6 +22,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -159,7 +119,7 @@ index e4ceaa14..918266f9 100644
    }
  
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
-index eb6e6efb..96850a4a 100644
+index eb6e6ef..a2f5ca7 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
 @@ -152,18 +152,29 @@ internal class ResumptionStore(private val sealed: SealedFile) {
@@ -229,8 +189,377 @@ index eb6e6efb..96850a4a 100644
    }
  
    private fun JSONObject.optStringOrNull(key: String): String? =
+diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
+index 20e4557..99b5dbc 100644
+--- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
++++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
+@@ -3,6 +3,7 @@ package dev.yuzic.engine
+ import android.content.Context
+ import android.os.Handler
+ import android.os.Looper
++import android.os.SystemClock
+ import androidx.media3.common.C
+ import androidx.media3.common.Player
+ import androidx.media3.common.util.UnstableApi
+@@ -16,6 +17,21 @@ import okhttp3.Request
+ import okhttp3.Response
+ import java.io.IOException
+ 
++/**
++ * The Media3 repeat mode both voices run with: always OFF.
++ *
++ * Each voice holds ONE media item and the engine advances by hand —
++ * `handleTrackFinished`, triggered by `STATE_ENDED`, asks `queue.nextIndex`,
++ * which already honours repeat one/all. Setting Media3's own `REPEAT_MODE_ONE`
++ * or `REPEAT_MODE_ALL` on a single-item player gives it a "next" period, so
++ * under `setPauseAtEndOfMediaItems(true)` it pauses at the item boundary in
++ * `STATE_READY` and never reaches `STATE_ENDED`. The manual advance then never
++ * runs and the track strands paused at its end — the Repeat One failure seen
++ * on device. Repeat is the engine queue's decision, not Media3's; the players
++ * must not loop on their own.
++ */
++internal fun playerRepeatMode(): Int = Player.REPEAT_MODE_OFF
++
+ /**
+  * Android's playback controller: the queue, the two voices, every advance and
+  * crossfade, the progress clock, and what the host is told about all of it.
+@@ -250,7 +266,7 @@ internal class EngineCore {
+    */
+   private val ticker = object : Runnable {
+     override fun run() {
+-      val now = System.currentTimeMillis()
++      val now = SystemClock.elapsedRealtime()
+       if (now - lastProgressEmitMillis >= progressIntervalMs) {
+         lastProgressEmitMillis = now
+         emitProgress()
+@@ -286,6 +302,7 @@ internal class EngineCore {
+      */
+     override fun onIsPlayingChanged(isPlaying: Boolean) {
+       if (anyVoicePlaying()) openListeningStretch() else closeListeningStretch()
++      if (ephemeralMediaId != null && !anyVoicePlaying()) emitProgress()
+       emitStateIfChanged()
+     }
+     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = emitStateIfChanged()
+@@ -369,7 +386,7 @@ internal class EngineCore {
+     // scenario reported 15.3s and 33.8s, which varied with how long the tester
+     // took to press play. The clock starts when audio does, in
+     // `onIsPlayingChanged`.
+-    resetListened()
++    if (ephemeralMediaId == null) resetListened()
+     lastProgressEmitMillis = 0
+     main.postDelayed(ticker, TICK_INTERVAL_MS)
+   }
+@@ -382,13 +399,13 @@ internal class EngineCore {
+ 
+   /** Start counting. Idempotent, so an already-open stretch is not restarted. */
+   private fun openListeningStretch() {
+-    if (listeningSinceMillis == 0L) listeningSinceMillis = System.currentTimeMillis()
++    if (listeningSinceMillis == 0L) listeningSinceMillis = SystemClock.elapsedRealtime()
+   }
+ 
+   /** Bank the open stretch. Idempotent, so a second pause cannot count it twice. */
+   private fun closeListeningStretch() {
+     if (listeningSinceMillis == 0L) return
+-    listenedAccumulatedMillis += System.currentTimeMillis() - listeningSinceMillis
++    listenedAccumulatedMillis += SystemClock.elapsedRealtime() - listeningSinceMillis
+     listeningSinceMillis = 0L
+   }
+ 
+@@ -400,15 +417,19 @@ internal class EngineCore {
+    * should ever be considered for a scrobble.
+    */
+   private fun listenedSeconds(): Double? {
+-    val open = if (listeningSinceMillis > 0) System.currentTimeMillis() - listeningSinceMillis else 0L
+-    val total = listenedAccumulatedMillis + open
++    val total = listenedMillis()
+     return if (total > 0) total / 1000.0 else null
+   }
+ 
++  private fun listenedMillis(): Long {
++    val open = if (listeningSinceMillis > 0) SystemClock.elapsedRealtime() - listeningSinceMillis else 0L
++    return listenedAccumulatedMillis + open
++  }
++
+   /** Zero the count for a new track, keeping the clock running if audio is. */
+   private fun resetListened() {
+     listenedAccumulatedMillis = 0
+-    listeningSinceMillis = if (anyVoicePlaying()) System.currentTimeMillis() else 0L
++    listeningSinceMillis = if (anyVoicePlaying()) SystemClock.elapsedRealtime() else 0L
+   }
+ 
+   private fun stopObserving() {
+@@ -449,21 +470,49 @@ internal class EngineCore {
+ 
+     if (state == lastState) return
+     lastState = state
+-    sendEvent("onStateChange", mapOf("state" to state))
++    sendEvent("onStateChange", mapOf("state" to state, "occurrence" to occurrence))
+   }
+ 
+-  private fun emitProgress() {
++  private var ephemeralMediaId: String? = null
++  private var progressSequence = 0L
++  /**
++   * Names the track instance the host is hearing: incremented every time a
++   * track becomes the active one — an advance, a repeat-one restart, a
++   * truncated-file retry of the same id, the crossover midpoint. Carried on
++   * `onStateChange` and `onTrackChange` so a host can attribute a late `ended`
++   * to the occurrence it finished rather than to whatever is active now.
++   */
++  private var occurrence = 0L
++  private val detachedFinalProgress = ArrayDeque<Map<String, Any?>>()
++
++  private fun finishEphemeral() {
++    if (ephemeralMediaId == null) return
++    closeListeningStretch()
++    emitProgress(finishing = true)
++    ephemeralMediaId = null
++  }
++
++  private fun emitProgress(finishing: Boolean = false) {
+     val player = PlaybackService.graph?.activeVoice?.player ?: return
+     val duration = player.duration
+-    sendEvent(
+-      "onProgress",
+-      mapOf(
++    val mediaId = player.currentMediaItem?.mediaId
++    val progress = mapOf(
++        "id" to mediaId,
++        "playing" to (player.isPlaying && !finishing),
++        "sequence" to ++progressSequence,
++        "listenedMs" to if (mediaId != null && mediaId == ephemeralMediaId) listenedMillis() else null,
++        "retired" to finishing,
+         "positionSec" to player.currentPosition.coerceAtLeast(0) / 1000.0,
+         "durationSec" to if (duration == androidx.media3.common.C.TIME_UNSET) 0.0 else duration / 1000.0,
+         // Absolute, as in `getProgress` and on iOS — see Progress.bufferedSec.
+         "bufferedSec" to player.bufferedPosition.coerceAtLeast(0) / 1000.0,
+-      ),
+     )
++    val sink = PlaybackService.eventSink
++    if (sink != null) sink("onProgress", progress)
++    else if (finishing && mediaId != null && mediaId == ephemeralMediaId) {
++      if (detachedFinalProgress.size >= 3) detachedFinalProgress.removeFirst()
++      detachedFinalProgress.addLast(progress)
++    }
+   }
+ 
+   /** Tell a car that is already showing the library to read it again. */
+@@ -557,7 +606,15 @@ internal class EngineCore {
+     val graph = PlaybackService.graph ?: return@onMain
+     val track = queue.activeTrack ?: return@onMain
+     val player = graph.activeVoice.player
++    occurrence += 1
++    val startingOccurrence = track.id != ephemeralMediaId
++    if (startingOccurrence) finishEphemeral()
+     player.setMediaItem(track.toNowPlayingMediaItem(), positionMs)
++    applyPlayerRepeat(graph)
++    if (track.ephemeral && startingOccurrence) {
++      ephemeralMediaId = track.id
++      resetListened()
++    }
+     player.prepare()
+     requestProtectedArtwork(track, player)
+     // The active track changed, so its replay gain did too. Set before anything
+@@ -641,6 +698,7 @@ internal class EngineCore {
+     main.postDelayed({
+       if (token != transitionToken) return@postDelayed
+       graph.swapVoices()
++      occurrence += 1
+       queue.set(queue.tracks, nextIndex)
+       requestProtectedArtwork(next, incoming.player)
+       incomingTrack = null
+@@ -648,11 +706,11 @@ internal class EngineCore {
+       // The incoming track has been audible since the fade began, half a fade
+       // ago, so it starts with that much already listened rather than at zero.
+       listenedAccumulatedMillis = halfMillis
+-      listeningSinceMillis = if (anyVoicePlaying()) System.currentTimeMillis() else 0L
++      listeningSinceMillis = if (anyVoicePlaying()) SystemClock.elapsedRealtime() else 0L
+       applyVolume()
+       sendEvent(
+         "onTrackChange",
+-        mapOf("index" to nextIndex, "id" to next.id, "previousListenedSec" to listened),
++        mapOf("index" to nextIndex, "id" to next.id, "previousListenedSec" to listened, "occurrence" to occurrence),
+       )
+     }, halfMillis)
+ 
+@@ -823,12 +881,14 @@ internal class EngineCore {
+   /** Make `index` the active track and start it, reporting what came before. */
+   private fun advanceTo(index: Int, previousListenedSec: Double?) {
+     val track = queue.tracks.getOrNull(index) ?: return
++    if (index == queue.activeIndex && track.ephemeral) return
++    finishEphemeral()
+     queue.set(queue.tracks, index)
+     resetListened()
+     loadActiveTrack()
+     sendEvent(
+       "onTrackChange",
+-      mapOf("index" to index, "id" to track.id, "previousListenedSec" to previousListenedSec),
++      mapOf("index" to index, "id" to track.id, "previousListenedSec" to previousListenedSec, "occurrence" to occurrence),
+     )
+   }
+ 
+@@ -852,6 +912,11 @@ internal class EngineCore {
+    * playing. Forgetting the last state sent makes the next check a change.
+    */
+   fun hostAttached() = onMain {
++    val sink = PlaybackService.eventSink
++    if (sink != null) {
++      while (detachedFinalProgress.isNotEmpty()) sink("onProgress", detachedFinalProgress.removeFirst())
++      if (ephemeralMediaId != null) emitProgress()
++    }
+     lastState = null
+     emitStateIfChanged()
+   }
+@@ -861,7 +926,10 @@ internal class EngineCore {
+    * lets go of the players now; otherwise it would go on believing it was
+    * observing, and never attach to the next service's graph.
+    */
+-  fun serviceStopping() = onMain { stopObserving() }
++  fun serviceStopping() = onMain {
++    finishEphemeral()
++    stopObserving()
++  }
+ 
+   /**
+    * The host went away. Its events stop and its pending artwork is dropped;
+@@ -870,7 +938,7 @@ internal class EngineCore {
+   fun detachHost() {
+     onMain {
+       artworkRequestToken += 1
+-      stopObserving()
++      if (ephemeralMediaId == null) stopObserving()
+     }
+     sleepTimer.cancel()
+     TrackHeaders.clear()
+@@ -944,7 +1012,12 @@ internal class EngineCore {
+     queue.set(tracks, startIndex)
+     tracks.forEach { TrackHeaders.register(it.uri, it.headers) }
+     cancelTransition()
+-    onMain { resetListened() }
++    onMain {
++      if (queue.activeTrack?.id != ephemeralMediaId || ephemeralMediaId == null) {
++        finishEphemeral()
++        resetListened()
++      }
++    }
+     loadActiveTrack(positionMs = positionMs.coerceAtLeast(0L), play = false)
+     commandsMayHaveChanged()
+     sendEvent("onQueueChange", emptyMap<String, Any?>())
+@@ -1003,6 +1076,7 @@ internal class EngineCore {
+     cancelTransition()
+     onMain {
+       artworkRequestToken += 1
++      finishEphemeral()
+       player.clearMediaItems()
+     }
+     TrackHeaders.clear()
+@@ -1017,20 +1091,18 @@ internal class EngineCore {
+     // Media3 owns the timeline, so repeat is its decision to make rather than
+     // something this module arranges by hand. The queue keeps its own copy
+     // because `nextTrack` — and therefore the crossfade — has to agree.
+-    val media3 = when (mode) {
+-      "one" -> Player.REPEAT_MODE_ONE
+-      "all" -> Player.REPEAT_MODE_ALL
+-      else -> Player.REPEAT_MODE_OFF
+-    }
+     val graph = requireGraph()
+-    onMain {
+-      graph.voiceA.player.repeatMode = media3
+-      graph.voiceB.player.repeatMode = media3
+-    }
++    onMain { applyPlayerRepeat(graph) }
+     // `all` gives the last track a next and `off` takes it away again.
+     commandsMayHaveChanged()
+   }
+ 
++  private fun applyPlayerRepeat(graph: AudioGraph) {
++    val media3 = playerRepeatMode()
++    graph.voiceA.player.repeatMode = media3
++    graph.voiceB.player.repeatMode = media3
++  }
++
+   /*
+    `play()` on ExoPlayer only sets `playWhenReady`. A player in `STATE_IDLE`
+    — where a fatal `PlaybackException` leaves it, and where `stop()` puts it
+diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
+index 3fd9253..992b5ed 100644
+--- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
++++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
+@@ -103,8 +103,8 @@ class PlaybackQueue {
+     get() {
+       if (tracks.isEmpty()) return null
+       return when (repeatMode) {
+-        "one" -> activeIndex
+-        "all" -> (activeIndex + 1) % tracks.size
++        "one" -> activeIndex.takeUnless { activeTrack?.ephemeral == true }
++        "all" -> ((activeIndex + 1) % tracks.size).takeUnless { it == activeIndex && activeTrack?.ephemeral == true }
+         else -> (activeIndex + 1).takeIf { it in tracks.indices }
+       }
+     }
+@@ -128,7 +128,7 @@ class PlaybackQueue {
+       if (tracks.isEmpty()) return null
+       val next = activeIndex + 1
+       return when (repeatMode) {
+-        "all" -> next % tracks.size
++        "all" -> (next % tracks.size).takeUnless { it == activeIndex && activeTrack?.ephemeral == true }
+         else -> next.takeIf { it in tracks.indices }
+       }
+     }
+@@ -158,10 +158,10 @@ class PlaybackQueue {
+     if (crossfade.durationSec <= 0.0) return 0.0
+ 
+     val current = activeTrack ?: return 0.0
+-    if (current.continuous) return 0.0
++    if (current.continuous || current.isEphemeral()) return 0.0
+ 
+     val next = nextTrack ?: return 0.0
+-    if (next.continuous) return 0.0
++    if (next.continuous || next.isEphemeral()) return 0.0
+ 
+     if (userInitiated && crossfade.skipIsImmediate) return 0.0
+     if (crossfade.mode == "gapless-aware" && next.followsPrevious) return 0.0
+diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
+index 2957ef6..8c67b8c 100644
+--- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
++++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
+@@ -1,5 +1,6 @@
+ package dev.yuzic.engine
+ 
++import android.app.PendingIntent
+ import android.content.ContentResolver
+ import android.content.Intent
+ import android.net.Uri
+@@ -226,8 +227,17 @@ class PlaybackService : MediaLibraryService() {
+       // The queue decides part of the command set, so the module needs a way to
+       // say "ask again" when it changes something the player cannot see.
+       onCommandsMayHaveChanged = { enginePlayer.notifyAvailableCommandsChanged() }
++      // Both the notification and lock-screen media UI use this session activity.
++      // Resolve the host launcher instead of hardcoding a package or Activity.
++      val launchActivity = packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
++        PendingIntent.getActivity(
++          this, 0, intent,
++          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
++        )
++      }
+       val librarySession = MediaLibrarySession.Builder(this, enginePlayer, LibraryCallback())
+         .setId(SESSION_ID)
++        .apply { launchActivity?.let { setSessionActivity(it) } }
+         .build()
+       session = librarySession
+       onBrowseTreeChanged = {
+@@ -243,7 +253,9 @@ class PlaybackService : MediaLibraryService() {
+       }
+     }
+ 
+-    resumptionStore = ResumptionStore.forContext(this)
++    val resume = ResumptionStore.forContext(this)
++    resumptionStore = resume
++    Thread { resume.load() }.apply { name = "yuzic-engine-resume-migration" }.start()
+     restoreBrowseTree()
+     // The advance, the crossfade and the progress clock all hang off this, and
+     // a car can start playback with no host to call `setup`.
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
-index 713ca89f..0a7ffbe4 100644
+index 713ca89..c704df9 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
 @@ -391,6 +391,7 @@ class TrackRecord : Record {
@@ -266,7 +595,7 @@ index 713ca89f..0a7ffbe4 100644
      MediaMetadata.Builder()
        .setTitle(title)
 diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
-index 1f5f40ac..7134f64c 100644
+index 1f5f40a..823aba5 100644
 --- a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
 +++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
 @@ -123,6 +123,29 @@ class BrowseTreeCodecTest {
@@ -299,8 +628,70 @@ index 1f5f40ac..7134f64c 100644
    @Test
    fun anEmptyOrForeignQueueIsNotResumed() {
      assertNull(ResumptionCodec.decode("""{"v":1,"index":0,"positionMs":0,"tracks":[]}"""))
+diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
+new file mode 100644
+index 0000000..482b2c2
+--- /dev/null
++++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
+@@ -0,0 +1,23 @@
++package dev.yuzic.engine
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class EphemeralPlaybackQueueTest {
++  @Test
++  fun temporaryMediaNeverOverlapsItsNeighbour() {
++    val queue = PlaybackQueue().apply {
++      crossfade = CrossfadeRecord().apply { durationSec = 5.0 }
++    }
++    val first = TrackRecord().apply { id = "a"; durationSec = 200.0 }
++    val second = TrackRecord().apply { id = "b"; durationSec = 200.0 }
++    val temporary = TrackRecord().apply { id = "external-occurrence"; ephemeral = true }
++
++    queue.set(listOf(first, second), 0)
++    assertEquals(5.0, queue.transitionDuration(false), 0.0)
++    queue.set(listOf(first, temporary), 0)
++    assertEquals(0.0, queue.transitionDuration(false), 0.0)
++    queue.set(listOf(temporary, second), 0)
++    assertEquals(0.0, queue.transitionDuration(false), 0.0)
++  }
++}
+diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/PlayerRepeatModeTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/PlayerRepeatModeTest.kt
+new file mode 100644
+index 0000000..9d29f05
+--- /dev/null
++++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/PlayerRepeatModeTest.kt
+@@ -0,0 +1,27 @@
++package dev.yuzic.engine
++
++import androidx.media3.common.Player
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertNotEquals
++import org.junit.Test
++
++/**
++ * Repeat One stranded the track paused at its end on device (Mi MIX 2S,
++ * 6B-test-r1): the position never reset and no track change fired.
++ *
++ * The cause is the Media3 repeat mode. Each voice holds one item and the
++ * engine advances by hand from `STATE_ENDED`; `REPEAT_MODE_ONE`/`ALL` on a
++ * single-item player gives Media3 a next period, so `pauseAtEndOfMediaItems`
++ * pauses at the boundary in `STATE_READY` and `STATE_ENDED` never fires. The
++ * players must stay OFF so the engine's own queue (which honours repeat)
++ * decides what follows. The pre-fix mapping returned ONE for "one" and ALL for
++ * "all", which this forbids.
++ */
++class PlayerRepeatModeTest {
++  @Test
++  fun media3PlayersStayOffSoTheSingleActiveItemReachesStateEnded() {
++    assertEquals(Player.REPEAT_MODE_OFF, playerRepeatMode())
++    assertNotEquals(Player.REPEAT_MODE_ONE, playerRepeatMode())
++    assertNotEquals(Player.REPEAT_MODE_ALL, playerRepeatMode())
++  }
++}
 diff --git a/node_modules/yuzic-engine/ios/Core/DiskCache.swift b/node_modules/yuzic-engine/ios/Core/DiskCache.swift
-index b68759f8..69cd023c 100644
+index b68759f..66ce2e5 100644
 --- a/node_modules/yuzic-engine/ios/Core/DiskCache.swift
 +++ b/node_modules/yuzic-engine/ios/Core/DiskCache.swift
 @@ -145,6 +145,8 @@ public final class DiskCache {
@@ -313,7 +704,7 @@ index b68759f8..69cd023c 100644
  
    // MARK: - The contract src/AudioEngine.ts describes
 diff --git a/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift b/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
-index d03a2fd7..b6bd13d7 100644
+index d03a2fd..b2565c6 100644
 --- a/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
 +++ b/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
 @@ -90,6 +90,7 @@ public final class HTTPTrackReaderFactory: TrackReaderFactory {
@@ -343,7 +734,7 @@ index d03a2fd7..b6bd13d7 100644
      // MP4-family containers keep `moov` at the tail unless written faststart,
      // and the parser's first reads go there. Without this an ALAC or AAC track
 diff --git a/node_modules/yuzic-engine/ios/Core/Model.swift b/node_modules/yuzic-engine/ios/Core/Model.swift
-index 14da9be8..f76c273f 100644
+index 14da9be..1dfbc52 100644
 --- a/node_modules/yuzic-engine/ios/Core/Model.swift
 +++ b/node_modules/yuzic-engine/ios/Core/Model.swift
 @@ -36,6 +36,10 @@ public struct Track: Equatable {
@@ -375,11 +766,120 @@ index 14da9be8..f76c273f 100644
    }
  }
  
+diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
+index cda60ab..1bbc227 100644
+--- a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
++++ b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
+@@ -50,7 +50,7 @@ public final class PlaybackEngine {
+     /// scrobbling on "half the track" needs that, or a long crossfade silently
+     /// stops it ever reaching the threshold.
+     case trackChanged(index: Int, id: MediaId?, previousListenedSec: Double?)
+-    case progress(positionSec: Double, durationSec: Double, bufferedSec: Double)
++    case progress(positionSec: Double, durationSec: Double, bufferedSec: Double, id: MediaId?, playing: Bool)
+     case ended
+     case failed(Failure)
+   }
+@@ -408,6 +408,13 @@ public final class PlaybackEngine {
+   /// Injectable so the listened-time tests do not have to sleep.
+   private let now: () -> Date
+ 
++  /// Names the track instance the host is hearing: incremented every time a
++  /// track becomes the active one — a skip or advance, a repeat-one restart,
++  /// the crossover midpoint. Carried on `onStateChange` and `onTrackChange`
++  /// (see `YuzicEngineModule.forward`) so a host can attribute a late `ended`
++  /// to the occurrence it finished. Mirrors `EngineCore.occurrence` on Android.
++  private(set) public var occurrence = 0
++
+   private(set) public var state: PlaybackState = .idle {
+     didSet { if state != oldValue { emit(.stateChanged(state)) } }
+   }
+@@ -1594,6 +1601,7 @@ public final class PlaybackEngine {
+     // car and the interface should show the track that was asked for the
+     // moment it is asked for; making them wait on a fetch is what makes a skip
+     // feel broken even when it eventually works.
++    occurrence += 1
+     queue.set(queue.tracks, startIndex: index)
+     state = .buffering
+     emit(.trackChanged(index: index, id: track.id, previousListenedSec: listened))
+@@ -1751,6 +1759,10 @@ public final class PlaybackEngine {
+     }
+     let track = queue.tracks[index]
+ 
++    // `announced` means the caller (move) already counted this occurrence and
++    // said so; otherwise beginTrack is the start and counts it here, before the
++    // buffering state below carries it.
++    if !announced { occurrence += 1 }
+     state = .buffering
+     // A skip or an advance after an interruption starts audio too. A new track
+     // supersedes whatever position was held for the old one.
+@@ -2142,7 +2154,7 @@ public final class PlaybackEngine {
+     let sinceLast = lastProgressEmit.map { now().timeIntervalSince($0) } ?? .greatestFiniteMagnitude
+     if sinceLast >= progressIntervalSec {
+       lastProgressEmit = now()
+-      emit(.progress(positionSec: position, durationSec: duration, bufferedSec: buffered))
++      emit(.progress(positionSec: position, durationSec: duration, bufferedSec: buffered, id: queue.activeTrack?.id, playing: state == .playing))
+     }
+ 
+     // Correct the lock screen when it has drifted, rather than on a timer.
+@@ -2288,6 +2300,7 @@ public final class PlaybackEngine {
+          paused engine cannot reach this — `pause()` pauses `incomingPlayback`
+          too, and a fade cannot be running while paused.
+          */
++        self.occurrence += 1
+         self.state = .playing
+         self.emit(.trackChanged(index: self.queue.activeIndex, id: next.id,
+                                 previousListenedSec: listened))
+diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
+index 342b266..9f862d3 100644
+--- a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
++++ b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
+@@ -106,9 +106,10 @@ public final class PlaybackQueue {
+     guard !tracks.isEmpty else { return nil }
+     switch repeatMode {
+     case .one:
+-      return activeIndex
++      return activeTrack?.isEphemeral == true ? nil : activeIndex
+     case .all:
+-      return (activeIndex + 1) % tracks.count
++      let next = (activeIndex + 1) % tracks.count
++      return next == activeIndex && activeTrack?.isEphemeral == true ? nil : next
+     case .off:
+       let next = activeIndex + 1
+       return tracks.indices.contains(next) ? next : nil
+@@ -133,6 +134,7 @@ public final class PlaybackQueue {
+   public var skipNextIndex: Int {
+     guard !tracks.isEmpty else { return 0 }
+     let next = activeIndex + 1
++    if repeatMode == .all && tracks.count == 1 && activeTrack?.isEphemeral == true { return next }
+     return repeatMode == .all ? next % tracks.count : next
+   }
+ 
+@@ -170,8 +172,8 @@ public final class PlaybackQueue {
+     userInitiated: Bool
+   ) -> TimeInterval {
+     guard let crossfade, crossfade.durationSec > 0 else { return 0 }
+-    guard let current, !current.continuous else { return 0 }
+-    guard let next, !next.continuous else { return 0 }
++    guard let current, !current.continuous, !current.isEphemeral else { return 0 }
++    guard let next, !next.continuous, !next.isEphemeral else { return 0 }
+ 
+     if userInitiated && crossfade.skipIsImmediate { return 0 }
+     if crossfade.mode == .gaplessAware && next.followsPrevious { return 0 }
 diff --git a/node_modules/yuzic-engine/ios/YuzicEngineModule.swift b/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
-index 967180f1..015681ff 100644
+index 967180f..ec8d85b 100644
 --- a/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
 +++ b/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
-@@ -494,10 +494,12 @@ public final class YuzicEngineModule: Module {
+@@ -486,18 +486,20 @@ public final class YuzicEngineModule: Module {
+   private func forward(_ event: PlaybackEngine.Event) {
+     switch event {
+     case .stateChanged(let state):
+-      sendEvent("onStateChange", ["state": state.rawValue])
++      sendEvent("onStateChange", ["state": state.rawValue, "occurrence": engine?.occurrence ?? 0])
+     case .trackChanged(let index, let id, let listened):
+       // The car marks the row of what is playing, whoever started it.
+       CarPlayCoordinator.shared.setNowPlaying(id)
+-      var payload: [String: Any] = ["index": index]
++      var payload: [String: Any] = ["index": index, "occurrence": engine?.occurrence ?? 0]
        if let id { payload["id"] = id }
        if let listened { payload["previousListenedSec"] = listened }
        sendEvent("onTrackChange", payload)
@@ -422,390 +922,28 @@ index 967180f1..015681ff 100644
      )
    }
  }
-diff --git a/node_modules/yuzic-engine/lib/types.d.ts b/node_modules/yuzic-engine/lib/types.d.ts
-index 928e84ac..176517e7 100644
---- a/node_modules/yuzic-engine/lib/types.d.ts
-+++ b/node_modules/yuzic-engine/lib/types.d.ts
-@@ -67,6 +67,7 @@ export interface Track {
-      * preparation and end-of-track prediction — all three assume a finish line.
-      */
-     continuous?: boolean;
-+    ephemeral?: boolean;
- }
- export type RepeatMode = 'off' | 'one' | 'all';
- /**
-@@ -274,6 +275,11 @@ export type EngineEvent = {
- } | {
-     type: 'progress';
-     progress: Progress;
-+    id?: MediaId;
-+    playing?: boolean;
-+    sequence?: number;
-+    listenedMs?: number;
-+    retired?: boolean;
- } | {
-     type: 'queueChange';
- } | {
-diff --git a/node_modules/yuzic-engine/src/types.ts b/node_modules/yuzic-engine/src/types.ts
-index 7cc9050c..1767833a 100644
---- a/node_modules/yuzic-engine/src/types.ts
-+++ b/node_modules/yuzic-engine/src/types.ts
-@@ -69,6 +69,8 @@ export interface Track {
-    * preparation and end-of-track prediction — all three assume a finish line.
-    */
-   continuous?: boolean;
-+  /** Skip durable audio caching and native resumption for this resource. */
-+  ephemeral?: boolean;
- }
- 
- export type RepeatMode = 'off' | 'one' | 'all';
-@@ -296,7 +298,7 @@ export type EngineEvent =
-    * threshold has to be measured against.
-    */
-   | { type: 'trackChange'; index: number; id: MediaId | null; previousListenedSec?: number }
--  | { type: 'progress'; progress: Progress }
-+  | { type: 'progress'; progress: Progress; id?: MediaId; playing?: boolean; sequence?: number; listenedMs?: number; retired?: boolean }
-   | { type: 'queueChange' }
-   | {
-       type: 'error';
-diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
-index 20e45576..7771bae6 100644
---- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
-+++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
-@@ -3,6 +3,7 @@ package dev.yuzic.engine
- import android.content.Context
- import android.os.Handler
- import android.os.Looper
-+import android.os.SystemClock
- import androidx.media3.common.C
- import androidx.media3.common.Player
- import androidx.media3.common.util.UnstableApi
-@@ -250,7 +251,7 @@ internal class EngineCore {
-    */
-   private val ticker = object : Runnable {
-     override fun run() {
--      val now = System.currentTimeMillis()
-+      val now = SystemClock.elapsedRealtime()
-       if (now - lastProgressEmitMillis >= progressIntervalMs) {
-         lastProgressEmitMillis = now
-         emitProgress()
-@@ -286,6 +287,7 @@ internal class EngineCore {
-      */
-     override fun onIsPlayingChanged(isPlaying: Boolean) {
-       if (anyVoicePlaying()) openListeningStretch() else closeListeningStretch()
-+      if (ephemeralMediaId != null && !anyVoicePlaying()) emitProgress()
-       emitStateIfChanged()
-     }
-     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = emitStateIfChanged()
-@@ -369,7 +371,7 @@ internal class EngineCore {
-     // scenario reported 15.3s and 33.8s, which varied with how long the tester
-     // took to press play. The clock starts when audio does, in
-     // `onIsPlayingChanged`.
--    resetListened()
-+    if (ephemeralMediaId == null) resetListened()
-     lastProgressEmitMillis = 0
-     main.postDelayed(ticker, TICK_INTERVAL_MS)
-   }
-@@ -382,13 +384,13 @@ internal class EngineCore {
- 
-   /** Start counting. Idempotent, so an already-open stretch is not restarted. */
-   private fun openListeningStretch() {
--    if (listeningSinceMillis == 0L) listeningSinceMillis = System.currentTimeMillis()
-+    if (listeningSinceMillis == 0L) listeningSinceMillis = SystemClock.elapsedRealtime()
-   }
- 
-   /** Bank the open stretch. Idempotent, so a second pause cannot count it twice. */
-   private fun closeListeningStretch() {
-     if (listeningSinceMillis == 0L) return
--    listenedAccumulatedMillis += System.currentTimeMillis() - listeningSinceMillis
-+    listenedAccumulatedMillis += SystemClock.elapsedRealtime() - listeningSinceMillis
-     listeningSinceMillis = 0L
-   }
- 
-@@ -400,15 +402,19 @@ internal class EngineCore {
-    * should ever be considered for a scrobble.
-    */
-   private fun listenedSeconds(): Double? {
--    val open = if (listeningSinceMillis > 0) System.currentTimeMillis() - listeningSinceMillis else 0L
--    val total = listenedAccumulatedMillis + open
-+    val total = listenedMillis()
-     return if (total > 0) total / 1000.0 else null
-   }
- 
-+  private fun listenedMillis(): Long {
-+    val open = if (listeningSinceMillis > 0) SystemClock.elapsedRealtime() - listeningSinceMillis else 0L
-+    return listenedAccumulatedMillis + open
-+  }
-+
-   /** Zero the count for a new track, keeping the clock running if audio is. */
-   private fun resetListened() {
-     listenedAccumulatedMillis = 0
--    listeningSinceMillis = if (anyVoicePlaying()) System.currentTimeMillis() else 0L
-+    listeningSinceMillis = if (anyVoicePlaying()) SystemClock.elapsedRealtime() else 0L
-   }
- 
-   private fun stopObserving() {
-@@ -452,18 +458,38 @@ internal class EngineCore {
-     sendEvent("onStateChange", mapOf("state" to state))
-   }
- 
--  private fun emitProgress() {
-+  private var ephemeralMediaId: String? = null
-+  private var progressSequence = 0L
-+  private val detachedFinalProgress = ArrayDeque<Map<String, Any?>>()
-+
-+  private fun finishEphemeral() {
-+    if (ephemeralMediaId == null) return
-+    closeListeningStretch()
-+    emitProgress(finishing = true)
-+    ephemeralMediaId = null
-+  }
-+
-+  private fun emitProgress(finishing: Boolean = false) {
-     val player = PlaybackService.graph?.activeVoice?.player ?: return
-     val duration = player.duration
--    sendEvent(
--      "onProgress",
--      mapOf(
-+    val mediaId = player.currentMediaItem?.mediaId
-+    val progress = mapOf(
-+        "id" to mediaId,
-+        "playing" to (player.isPlaying && !finishing),
-+        "sequence" to ++progressSequence,
-+        "listenedMs" to if (mediaId != null && mediaId == ephemeralMediaId) listenedMillis() else null,
-+        "retired" to finishing,
-         "positionSec" to player.currentPosition.coerceAtLeast(0) / 1000.0,
-         "durationSec" to if (duration == androidx.media3.common.C.TIME_UNSET) 0.0 else duration / 1000.0,
-         // Absolute, as in `getProgress` and on iOS — see Progress.bufferedSec.
-         "bufferedSec" to player.bufferedPosition.coerceAtLeast(0) / 1000.0,
--      ),
-     )
-+    val sink = PlaybackService.eventSink
-+    if (sink != null) sink("onProgress", progress)
-+    else if (finishing && mediaId != null && mediaId == ephemeralMediaId) {
-+      if (detachedFinalProgress.size >= 3) detachedFinalProgress.removeFirst()
-+      detachedFinalProgress.addLast(progress)
-+    }
-   }
- 
-   /** Tell a car that is already showing the library to read it again. */
-@@ -557,7 +583,14 @@ internal class EngineCore {
-     val graph = PlaybackService.graph ?: return@onMain
-     val track = queue.activeTrack ?: return@onMain
-     val player = graph.activeVoice.player
-+    val startingOccurrence = track.id != ephemeralMediaId
-+    if (startingOccurrence) finishEphemeral()
-     player.setMediaItem(track.toNowPlayingMediaItem(), positionMs)
-+    applyPlayerRepeat(graph)
-+    if (track.ephemeral && startingOccurrence) {
-+      ephemeralMediaId = track.id
-+      resetListened()
-+    }
-     player.prepare()
-     requestProtectedArtwork(track, player)
-     // The active track changed, so its replay gain did too. Set before anything
-@@ -648,7 +681,7 @@ internal class EngineCore {
-       // The incoming track has been audible since the fade began, half a fade
-       // ago, so it starts with that much already listened rather than at zero.
-       listenedAccumulatedMillis = halfMillis
--      listeningSinceMillis = if (anyVoicePlaying()) System.currentTimeMillis() else 0L
-+      listeningSinceMillis = if (anyVoicePlaying()) SystemClock.elapsedRealtime() else 0L
-       applyVolume()
-       sendEvent(
-         "onTrackChange",
-@@ -823,6 +856,8 @@ internal class EngineCore {
-   /** Make `index` the active track and start it, reporting what came before. */
-   private fun advanceTo(index: Int, previousListenedSec: Double?) {
-     val track = queue.tracks.getOrNull(index) ?: return
-+    if (index == queue.activeIndex && track.ephemeral) return
-+    finishEphemeral()
-     queue.set(queue.tracks, index)
-     resetListened()
-     loadActiveTrack()
-@@ -852,6 +887,11 @@ internal class EngineCore {
-    * playing. Forgetting the last state sent makes the next check a change.
-    */
-   fun hostAttached() = onMain {
-+    val sink = PlaybackService.eventSink
-+    if (sink != null) {
-+      while (detachedFinalProgress.isNotEmpty()) sink("onProgress", detachedFinalProgress.removeFirst())
-+      if (ephemeralMediaId != null) emitProgress()
-+    }
-     lastState = null
-     emitStateIfChanged()
-   }
-@@ -861,7 +901,10 @@ internal class EngineCore {
-    * lets go of the players now; otherwise it would go on believing it was
-    * observing, and never attach to the next service's graph.
-    */
--  fun serviceStopping() = onMain { stopObserving() }
-+  fun serviceStopping() = onMain {
-+    finishEphemeral()
-+    stopObserving()
-+  }
- 
-   /**
-    * The host went away. Its events stop and its pending artwork is dropped;
-@@ -870,7 +913,7 @@ internal class EngineCore {
-   fun detachHost() {
-     onMain {
-       artworkRequestToken += 1
--      stopObserving()
-+      if (ephemeralMediaId == null) stopObserving()
-     }
-     sleepTimer.cancel()
-     TrackHeaders.clear()
-@@ -944,7 +987,12 @@ internal class EngineCore {
-     queue.set(tracks, startIndex)
-     tracks.forEach { TrackHeaders.register(it.uri, it.headers) }
-     cancelTransition()
--    onMain { resetListened() }
-+    onMain {
-+      if (queue.activeTrack?.id != ephemeralMediaId || ephemeralMediaId == null) {
-+        finishEphemeral()
-+        resetListened()
-+      }
-+    }
-     loadActiveTrack(positionMs = positionMs.coerceAtLeast(0L), play = false)
-     commandsMayHaveChanged()
-     sendEvent("onQueueChange", emptyMap<String, Any?>())
-@@ -1003,6 +1051,7 @@ internal class EngineCore {
-     cancelTransition()
-     onMain {
-       artworkRequestToken += 1
-+      finishEphemeral()
-       player.clearMediaItems()
-     }
-     TrackHeaders.clear()
-@@ -1017,18 +1066,21 @@ internal class EngineCore {
-     // Media3 owns the timeline, so repeat is its decision to make rather than
-     // something this module arranges by hand. The queue keeps its own copy
-     // because `nextTrack` — and therefore the crossfade — has to agree.
-+    val graph = requireGraph()
-+    onMain { applyPlayerRepeat(graph) }
-+    // `all` gives the last track a next and `off` takes it away again.
-+    commandsMayHaveChanged()
-+  }
-+
-+  private fun applyPlayerRepeat(graph: AudioGraph) {
-+    val mode = if (queue.activeTrack?.ephemeral == true) "off" else queue.repeatMode
-     val media3 = when (mode) {
-       "one" -> Player.REPEAT_MODE_ONE
-       "all" -> Player.REPEAT_MODE_ALL
-       else -> Player.REPEAT_MODE_OFF
-     }
--    val graph = requireGraph()
--    onMain {
--      graph.voiceA.player.repeatMode = media3
--      graph.voiceB.player.repeatMode = media3
--    }
--    // `all` gives the last track a next and `off` takes it away again.
--    commandsMayHaveChanged()
-+    graph.voiceA.player.repeatMode = media3
-+    graph.voiceB.player.repeatMode = media3
-   }
- 
-   /*
-diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
-index 3fd9253c..bd4cc3e7 100644
---- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
-+++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
-@@ -103,8 +103,8 @@ class PlaybackQueue {
-     get() {
-       if (tracks.isEmpty()) return null
-       return when (repeatMode) {
--        "one" -> activeIndex
--        "all" -> (activeIndex + 1) % tracks.size
-+        "one" -> activeIndex.takeUnless { activeTrack?.ephemeral == true }
-+        "all" -> ((activeIndex + 1) % tracks.size).takeUnless { it == activeIndex && activeTrack?.ephemeral == true }
-         else -> (activeIndex + 1).takeIf { it in tracks.indices }
-       }
-     }
-@@ -128,7 +128,7 @@ class PlaybackQueue {
-       if (tracks.isEmpty()) return null
-       val next = activeIndex + 1
-       return when (repeatMode) {
--        "all" -> next % tracks.size
-+        "all" -> (next % tracks.size).takeUnless { it == activeIndex && activeTrack?.ephemeral == true }
-         else -> next.takeIf { it in tracks.indices }
-       }
-     }
-@@ -158,10 +158,10 @@ class PlaybackQueue {
-     if (crossfade.durationSec <= 0.0) return 0.0
- 
-     val current = activeTrack ?: return 0.0
--    if (current.continuous) return 0.0
-+    if (current.continuous || current.isEphemeral()) return 0.0
- 
-     val next = nextTrack ?: return 0.0
--    if (next.continuous) return 0.0
-+    if (next.continuous || next.isEphemeral()) return 0.0
- 
-     if (userInitiated && crossfade.skipIsImmediate) return 0.0
-     if (crossfade.mode == "gapless-aware" && next.followsPrevious) return 0.0
-diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
-index cda60ab0..6cb79933 100644
---- a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
-+++ b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
-@@ -50,7 +50,7 @@ public final class PlaybackEngine {
-     /// scrobbling on "half the track" needs that, or a long crossfade silently
-     /// stops it ever reaching the threshold.
-     case trackChanged(index: Int, id: MediaId?, previousListenedSec: Double?)
--    case progress(positionSec: Double, durationSec: Double, bufferedSec: Double)
-+    case progress(positionSec: Double, durationSec: Double, bufferedSec: Double, id: MediaId?, playing: Bool)
-     case ended
-     case failed(Failure)
-   }
-@@ -2142,7 +2142,7 @@ public final class PlaybackEngine {
-     let sinceLast = lastProgressEmit.map { now().timeIntervalSince($0) } ?? .greatestFiniteMagnitude
-     if sinceLast >= progressIntervalSec {
-       lastProgressEmit = now()
--      emit(.progress(positionSec: position, durationSec: duration, bufferedSec: buffered))
-+      emit(.progress(positionSec: position, durationSec: duration, bufferedSec: buffered, id: queue.activeTrack?.id, playing: state == .playing))
-     }
- 
-     // Correct the lock screen when it has drifted, rather than on a timer.
-diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
-index 342b2660..ff97123b 100644
---- a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
-+++ b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
-@@ -106,9 +106,10 @@ public final class PlaybackQueue {
-     guard !tracks.isEmpty else { return nil }
-     switch repeatMode {
-     case .one:
--      return activeIndex
-+      return activeTrack?.isEphemeral == true ? nil : activeIndex
-     case .all:
--      return (activeIndex + 1) % tracks.count
-+      let next = (activeIndex + 1) % tracks.count
-+      return next == activeIndex && activeTrack?.isEphemeral == true ? nil : next
-     case .off:
-       let next = activeIndex + 1
-       return tracks.indices.contains(next) ? next : nil
-@@ -133,6 +134,7 @@ public final class PlaybackQueue {
-   public var skipNextIndex: Int {
-     guard !tracks.isEmpty else { return 0 }
-     let next = activeIndex + 1
-+    if repeatMode == .all && tracks.count == 1 && activeTrack?.isEphemeral == true { return next }
-     return repeatMode == .all ? next % tracks.count : next
-   }
- 
-@@ -170,8 +172,8 @@ public final class PlaybackQueue {
-     userInitiated: Bool
-   ) -> TimeInterval {
-     guard let crossfade, crossfade.durationSec > 0 else { return 0 }
--    guard let current, !current.continuous else { return 0 }
--    guard let next, !next.continuous else { return 0 }
-+    guard let current, !current.continuous, !current.isEphemeral else { return 0 }
-+    guard let next, !next.continuous, !next.isEphemeral else { return 0 }
- 
-     if userInitiated && crossfade.skipIsImmediate { return 0 }
-     if crossfade.mode == .gaplessAware && next.followsPrevious { return 0 }
 diff --git a/node_modules/yuzic-engine/lib/YuzicEngine.js b/node_modules/yuzic-engine/lib/YuzicEngine.js
-index b0ed6604..05cf99ac 100644
+index b0ed660..cb6a3d5 100644
 --- a/node_modules/yuzic-engine/lib/YuzicEngine.js
 +++ b/node_modules/yuzic-engine/lib/YuzicEngine.js
-@@ -27,6 +27,11 @@ function toEvent(name, payload) {
+@@ -16,17 +16,27 @@ const EVENTS = [
+ function toEvent(name, payload) {
+     switch (name) {
+         case 'onStateChange':
+-            return { type: 'stateChange', state: payload.state };
++            return {
++                type: 'stateChange',
++                state: payload.state,
++                occurrence: typeof payload.occurrence === 'number' ? payload.occurrence : undefined,
++            };
+         case 'onTrackChange':
+             return {
+                 type: 'trackChange',
+                 index: payload.index,
+                 id: (payload.id ?? null),
+                 previousListenedSec: payload.previousListenedSec,
++                occurrence: typeof payload.occurrence === 'number' ? payload.occurrence : undefined,
+             };
          case 'onProgress':
              return {
                  type: 'progress',
@@ -817,11 +955,71 @@ index b0ed6604..05cf99ac 100644
                  progress: {
                      positionSec: payload.positionSec,
                      durationSec: payload.durationSec,
+diff --git a/node_modules/yuzic-engine/lib/types.d.ts b/node_modules/yuzic-engine/lib/types.d.ts
+index 928e84a..58cde12 100644
+--- a/node_modules/yuzic-engine/lib/types.d.ts
++++ b/node_modules/yuzic-engine/lib/types.d.ts
+@@ -67,6 +67,7 @@ export interface Track {
+      * preparation and end-of-track prediction — all three assume a finish line.
+      */
+     continuous?: boolean;
++    ephemeral?: boolean;
+ }
+ export type RepeatMode = 'off' | 'one' | 'all';
+ /**
+@@ -259,21 +260,29 @@ export type EngineErrorOperation =
+ export type EngineEvent = {
+     type: 'stateChange';
+     state: PlaybackState;
++    occurrence?: number;
+ }
+ /**
+  * Fired at the crossover midpoint when crossfading, so it lines up with
+  * what the listener is actually hearing. `listenedSec` is the outgoing
+  * track's played time *including* its fade-out, which is what a scrobble
+- * threshold has to be measured against.
++ * threshold has to be measured against. `occurrence` is the same counter
++ * `stateChange` carries, so a host can pair the two exactly.
+  */
+  | {
+     type: 'trackChange';
+     index: number;
+     id: MediaId | null;
+     previousListenedSec?: number;
++    occurrence?: number;
+ } | {
+     type: 'progress';
+     progress: Progress;
++    id?: MediaId;
++    playing?: boolean;
++    sequence?: number;
++    listenedMs?: number;
++    retired?: boolean;
+ } | {
+     type: 'queueChange';
+ } | {
 diff --git a/node_modules/yuzic-engine/src/YuzicEngine.ts b/node_modules/yuzic-engine/src/YuzicEngine.ts
-index 50a62f84..bc9cb0ee 100644
+index 50a62f8..f7eb1f6 100644
 --- a/node_modules/yuzic-engine/src/YuzicEngine.ts
 +++ b/node_modules/yuzic-engine/src/YuzicEngine.ts
-@@ -56,6 +56,11 @@ function toEvent(name: (typeof EVENTS)[number], payload: any): EngineEvent | nul
+@@ -45,17 +45,27 @@ const EVENTS = [
+ function toEvent(name: (typeof EVENTS)[number], payload: any): EngineEvent | null {
+   switch (name) {
+     case 'onStateChange':
+-      return { type: 'stateChange', state: payload.state as PlaybackState };
++      return {
++        type: 'stateChange',
++        state: payload.state as PlaybackState,
++        occurrence: typeof payload.occurrence === 'number' ? payload.occurrence : undefined,
++      };
+     case 'onTrackChange':
+       return {
+         type: 'trackChange',
+         index: payload.index as number,
+         id: (payload.id ?? null) as MediaId | null,
+         previousListenedSec: payload.previousListenedSec as number | undefined,
++        occurrence: typeof payload.occurrence === 'number' ? payload.occurrence : undefined,
+       };
      case 'onProgress':
        return {
          type: 'progress',
@@ -833,32 +1031,45 @@ index 50a62f84..bc9cb0ee 100644
          progress: {
            positionSec: payload.positionSec,
            durationSec: payload.durationSec,
-diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
-new file mode 100644
-index 00000000..39cfa01a
---- /dev/null
-+++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
-@@ -0,0 +1,23 @@
-+package dev.yuzic.engine
-+
-+import org.junit.Assert.assertEquals
-+import org.junit.Test
-+
-+class EphemeralPlaybackQueueTest {
-+  @Test
-+  fun temporaryMediaNeverOverlapsItsNeighbour() {
-+    val queue = PlaybackQueue().apply {
-+      crossfade = CrossfadeRecord().apply { durationSec = 5.0 }
-+    }
-+    val first = TrackRecord().apply { id = "a"; durationSec = 200.0 }
-+    val second = TrackRecord().apply { id = "b"; durationSec = 200.0 }
-+    val temporary = TrackRecord().apply { id = "external-occurrence"; ephemeral = true }
-+
-+    queue.set(listOf(first, second), 0)
-+    assertEquals(5.0, queue.transitionDuration(false), 0.0)
-+    queue.set(listOf(first, temporary), 0)
-+    assertEquals(0.0, queue.transitionDuration(false), 0.0)
-+    queue.set(listOf(temporary, second), 0)
-+    assertEquals(0.0, queue.transitionDuration(false), 0.0)
-+  }
-+}
+diff --git a/node_modules/yuzic-engine/src/types.ts b/node_modules/yuzic-engine/src/types.ts
+index 7cc9050..bc87e69 100644
+--- a/node_modules/yuzic-engine/src/types.ts
++++ b/node_modules/yuzic-engine/src/types.ts
+@@ -69,6 +69,8 @@ export interface Track {
+    * preparation and end-of-track prediction — all three assume a finish line.
+    */
+   continuous?: boolean;
++  /** Skip durable audio caching and native resumption for this resource. */
++  ephemeral?: boolean;
+ }
+ 
+ export type RepeatMode = 'off' | 'one' | 'all';
+@@ -288,15 +290,24 @@ export type EngineErrorOperation =
+   | 'unknown';
+ 
+ export type EngineEvent =
+-  | { type: 'stateChange'; state: PlaybackState }
++  /**
++   * `occurrence` names the track instance the state belongs to: a monotonic
++   * counter incremented every time a track becomes the active one, including
++   * a repeat-one restart and a truncated-file retry of the same id. It lets a
++   * host attribute a late `ended` to the occurrence it actually finished
++   * rather than to whatever is active now. Absent on an engine that predates
++   * the field; a host must keep a fallback for that case.
++   */
++  | { type: 'stateChange'; state: PlaybackState; occurrence?: number }
+   /**
+    * Fired at the crossover midpoint when crossfading, so it lines up with
+    * what the listener is actually hearing. `listenedSec` is the outgoing
+    * track's played time *including* its fade-out, which is what a scrobble
+-   * threshold has to be measured against.
++   * threshold has to be measured against. `occurrence` is the same counter
++   * `stateChange` carries, so a host can pair the two exactly.
+    */
+-  | { type: 'trackChange'; index: number; id: MediaId | null; previousListenedSec?: number }
+-  | { type: 'progress'; progress: Progress }
++  | { type: 'trackChange'; index: number; id: MediaId | null; previousListenedSec?: number; occurrence?: number }
++  | { type: 'progress'; progress: Progress; id?: MediaId; playing?: boolean; sequence?: number; listenedMs?: number; retired?: boolean }
+   | { type: 'queueChange' }
+   | {
+       type: 'error';

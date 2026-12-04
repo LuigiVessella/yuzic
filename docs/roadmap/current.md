@@ -1,4 +1,4 @@
-# Roadmap corrente — 2 dicembre 2026
+# Roadmap corrente — 4 dicembre 2026
 
 Fonte corrente per sequenza, gate e decisioni. Gli snapshot precedenti sono
 nell'[archivio](../archive/README.md) e mantengono i risultati osservati allora.
@@ -9,12 +9,13 @@ prova mancante sul binario specifico.
 | --- | --- | --- |
 | 6A.6.1 Artwork Reliability | **PASS** | Chiusura acquisita dal proprietario; [Closure finale](../phases/Yuzic-6A.6.1-Closure-Final-Report.md). I precedenti PARTIAL rimangono storici. |
 | 6A.7 Final Playback Stabilization | **Sorgenti validati; gate finale r4 da verificare** | [Fixture e patch client](../phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md). r4 disponibile, hash e firma verificabili; la sola build riuscita non costituisce PASS Android finale. |
-| 6B Native Autonomous Playback | **Nuova fase; preparazione del ramo autorizzata** | Il proprietario consente di procedere senza attendere il verbale r4. Baseline recuperabile; nessun delta nativo avviato senza mandato circoscritto. |
+| 6B Native Autonomous Playback | **Chiusa per lo scope attuale, con limitazioni note** | [Tre incrementi e r2](../phases/Yuzic-6B-Native-Playback-Report.md): build/install Android PASS, Repeat One/All PASS manuale del proprietario. Next esterno, glitch nero, suspend/recovery estesi, iOS e DHU non certificati da questa chiusura. |
+| 6C Studio UI 2.0 | **In sviluppo: 6C.0 / 6C.1 Home + Settings** | Worktree esistente `C:/Users/vesse/Progetti/yuzic-6c-studio-ui`, branch `feature/6c-studio-ui`: sede esclusiva del lavoro successivo Qwen. Riconciliare la 6B tramite merge e rieseguire i gate; collaudo visivo device separato. |
 | Android Auto | **Infrastruttura presente; collaudo DHU pendente** | Nessuna deduzione di compatibilità dalla sola presenza del servizio. [Studio tecnico storico](../design/CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md). |
 | Studio UI 2.0 | **Progettazione separata** | [Design e audit](../design/README.md); nessun redesign incluso nel consolidamento. |
 | Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. |
 
-## Ingresso in 6B
+## Ingresso in 6B — baseline storica del 2 dicembre
 
 1. Consolidare codice verificato, documentazione corrente e storico in commit
    locali separati, conservando il delta originale e le prove.

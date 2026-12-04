@@ -151,6 +151,17 @@ export interface PlayerBackend {
    */
   engineQueueKnown(): boolean;
 
+  /**
+   * Realign the shadow with the engine when JavaScript returns from suspend.
+   *
+   * The engine plays on without listeners while JavaScript is suspended, so
+   * the app can come back to a stale active index over a queue it already
+   * holds. Optional: a backend with no native life of its own has nothing to
+   * realign. The call is fire-and-forget, waits for pending transport, and
+   * emits the ordinary `queueChange`/`trackChange` only when something moved.
+   */
+  reconcileAfterResume?(): void;
+
   /** Returns an unsubscribe function, as every caller here expects. */
   addListener(listener: (event: BackendEvent) => void): () => void;
 }

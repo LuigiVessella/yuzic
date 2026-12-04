@@ -469,6 +469,20 @@ bridge. Media3 takes the cache limit as a constructor argument to its evictor,
 so changing it needs a second `SimpleCache` over one directory (documented as
 corrupting the index) or releasing the live one mid-track.
 
+**Android advances by hand, so Media3's own repeat stays OFF.** Each voice
+holds one media item and `setPauseAtEndOfMediaItems(true)` stops it at the end;
+`handleTrackFinished`, triggered by `STATE_ENDED`, asks the engine queue's
+`nextIndex` (which honours repeat one/all) and reloads via `loadActiveTrack`.
+Setting Media3's `REPEAT_MODE_ONE`/`ALL` on a single-item player gives it a
+"next" period, so it pauses at the item boundary in `STATE_READY` and never
+reaches `STATE_ENDED` — the manual advance never runs and the track strands
+paused at its end. That was the Repeat One failure on device (6B-test-r1):
+`playerRepeatMode()` now returns `REPEAT_MODE_OFF` unconditionally, and repeat
+is solely the engine queue's decision. The same `nextIndex` drives the
+MediaSession's Next command, which is therefore hidden when the queue has no
+prepared successor — an ephemeral Bridge track has none natively, and its
+successors are JS pending candidates the session cannot prepare (see §3).
+
 **The car's library is built in two halves.** `useCarPlayBrowseTree` gathers
 it and turns each song into a row through the phone queue's own
 `resolvePlayableSong`, so a download plays from the device and the user's
@@ -534,6 +548,17 @@ things keep it from trampling that queue:
   last session's queue over the car's music.
 - Sign-out calls `clearBrowseTree`, because the engine keeps the last browse
   tree, encrypted, for a car that connects with the app closed.
+- A foreground return (`usePlayerSetup` on `AppState.change → active`) calls
+  `reconcileAfterResume`, which re-reads the engine over a *non-empty* shadow:
+  the engine plays on while JavaScript is suspended, and the events that would
+  say so reach no listener. It takes membership, order and the active index,
+  keeps the app's items by id (URLs, headers, ephemeral Bridge resources are
+  never re-resolved), waits for pending transport, and ignores a snapshot a
+  live transition superseded during the read. An index move emits the ordinary
+  `trackChange`, with the left track's last-known playhead as the outgoing
+  figure and no listened figure — the true ones went with the suspended
+  events, and reusing the previous transition's would file one track's listen
+  against another.
 
 `PlaybackSinkContext` owns which sink is selected and routes transport to it.
 This replaced four copies of `if (activeDevice) castX()` in the player and a
@@ -573,6 +598,13 @@ updateable activity PendingIntent. Notification and lock-screen entry share the
 same session activity; the host's existing singleTask activity reuses its task.
 The patch is applied by the existing mandatory postinstall/patch verification
 path and must be reviewed when updating the engine pin.
+It also carries the 6B occurrence contract: `EngineCore.occurrence` (Android)
+and `PlaybackEngine.occurrence` (iOS) tag `onStateChange`/`onTrackChange`, the
+TypeScript `EngineEvent` and `toEvent` pass the field through, and the host
+attributes late `ended` events by it (see §3). Both platforms emit it at the
+same points; `Tools/parity.py` in the engine repo is the authoritative check
+when the pin moves. The native emission ships in the next fork APK build, not
+in any already-installed one.
 For Windows builds it also invokes FFmpeg's configure script through MSYS2 `sh`,
 selects its host `gcc`, and copies the two source include directories because
 creating symlinks requires privileges that a normal Windows build lacks.
@@ -655,8 +687,23 @@ confirmed ambiguous result keeps its session lifecycle but emits no listen
 reports. Resolved audio remains unverified and the resource omits catalogue
 recording IDs.
 The existing engine `ended` event is forwarded as `queueEnded` with the active
-media ID. This lets the continuation join a pending preparation after natural
-exhaustion without treating pause or stop as a reason to resume. Next uses
+media ID, attributed by occurrence. The fork's engine patch adds an
+`occurrence` counter to `stateChange` and `trackChange` on both platforms — a
+monotonic tag incremented every time a track becomes the active one (advance,
+repeat-one restart, truncated-file retry, crossover midpoint), carried through
+`toEvent`. When an `ended` names the active occurrence it is accepted even with
+no progress sample yet; when it names any other it is rejected, so a late ended
+cannot end a song that just started or start a continuation over playing music
+(`enginePlaybackSamples`). The same tag makes the backend's duplicate guard
+exact: one occurrence announced twice is one transition whatever progress
+flowed between, and a new occurrence of the same id is a real restart. Events
+without the tag (an unpatched engine) fall back to the sampling guard: after a
+transition the new track must have produced a sample of its own before a late
+ended is attributed to it, unless it is the session's first occurrence. The
+duration tolerance stays in both cases — a truncated file's early ended is the
+engine's retry signal, not a natural end. This lets the continuation join a
+pending preparation after natural exhaustion without treating pause or stop as
+a reason to resume. Next uses
 the first eligible successor. A queue row action targets one occurrence,
 whose failure is recorded on that row while natural continuation stays
 eligible for other candidates.

@@ -1,5 +1,8 @@
 # Report delle milestone
 
+- [6B Native Autonomous Playback](Yuzic-6B-Native-Playback-Report.md): chiusa
+  per lo scope attuale con limiti noti; tre incrementi e Repeat One/All r2.
+
 Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. Le decisioni nei report sono storiche e non vengono riscritte.
 
 Le copie indicizzate hanno link relativi riallineati; gli originali locali restano in `build/` per manifest, procedure e pacchetti storici. Log, screenshot, APK e ZIP non entrano in questa directory né nei commit documentali.
