@@ -2,6 +2,9 @@
   "settings": {
     "title": "設定",
     "sections": {
+      "normal": "標準",
+      "advanced": "詳細",
+      "developerDiagnostics": "開発者診断",
       "general": "一般",
       "discovery": "ディスカバリー",
       "plugins": "プラグイン",

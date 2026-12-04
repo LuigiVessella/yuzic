@@ -2,6 +2,9 @@
   "settings": {
     "title": "Settings",
     "sections": {
+      "normal": "Normal",
+      "advanced": "Advanced",
+      "developerDiagnostics": "Developer Diagnostics",
       "general": "General",
       "discovery": "Discovery",
       "plugins": "Plugins",

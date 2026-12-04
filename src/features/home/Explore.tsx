@@ -1,7 +1,7 @@
 import { spacing, typography } from '@/constants/design';
 import { useIconSize } from '@/features/theme/useIconSize';
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { StyleSheet, ScrollView, View, RefreshControl } from 'react-native'
+import { StyleSheet, ScrollView, RefreshControl } from 'react-native'
 import { Text } from '@/components/Text'
 import { CloudOff } from 'lucide-react-native'
 import { useScrollToTop } from '@react-navigation/native'
@@ -166,7 +166,7 @@ export default function Home() {
   const sectionGroup = (configs: SectionConfig[], title: string) => configs.length > 0 && (
     <SourceGroup
       sectionKeys={configs.map(config => config.key)}
-      header={<Text accessibilityRole="header" style={[styles.groupHeading, { color: colors.secondary }]}>{t(title)}</Text>}
+      header={<Text accessibilityRole="header" style={[styles.groupHeading, { color: colors.subtext }]}>{t(title)}</Text>}
     >
       {configs.map(config => renderSection(config, refreshKey))}
     </SourceGroup>
@@ -214,11 +214,12 @@ export default function Home() {
 
       {visibleLibrary.length > 0 && (
         <>
-          <View style={styles.sourceHeader}>
-            <Text style={[styles.sourceHeaderText, { color: colors.subtext }]}>
-              {t('explore.sections.fromYourLibrary')}
-            </Text>
-          </View>
+          <Text
+            accessibilityRole="header"
+            style={[styles.groupHeading, { color: colors.subtext }]}
+          >
+            {t('explore.sections.fromYourLibrary')}
+          </Text>
           {libraryElements}
         </>
       )}
@@ -239,16 +240,14 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.page,
     marginBottom: spacing.sm,
   },
-  groupHeading: { ...typography.navigationTitle, paddingHorizontal: spacing.page, paddingTop: spacing.lg },
-  sourceHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.roomy,
-    paddingBottom: spacing.xs,
-  },
-  sourceHeaderText: {
+  // One quiet eyebrow for every group — the discovery tiers and "From your
+  // library" alike — on the page inset, matching the Library tab's
+  // "Collection"/"Browse" framing. The shelf titles stay the content headlines;
+  // a bright group headline here competed with them and with the next group.
+  groupHeading: {
     ...typography.label,
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xs,
   },
 })

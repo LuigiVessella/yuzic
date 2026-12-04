@@ -2,6 +2,9 @@
   "settings": {
     "title": "设置",
     "sections": {
+      "normal": "常规",
+      "advanced": "高级",
+      "developerDiagnostics": "开发者诊断",
       "general": "通用",
       "discovery": "发现",
       "plugins": "插件",

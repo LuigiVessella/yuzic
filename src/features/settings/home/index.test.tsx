@@ -28,16 +28,36 @@ jest.mock('@/components/Touchable', () => {
 jest.mock('@/components/UserAvatar', () => () => null);
 
 describe('Settings home', () => {
-  it('separates discovery controls from the general card', async () => {
+  it('groups the root into presentation levels without dropping any control', async () => {
     const view = await render(<Settings />);
 
-    expect(view.getByText('settings.sections.general')).toBeTruthy();
-    expect(view.getByText('settings.sections.discovery')).toBeTruthy();
-    expect(view.getByText('settings.metadata.title')).toBeTruthy();
-    expect(view.getByText('settings.home.title')).toBeTruthy();
-    expect(view.getByText('settings.pages.title')).toBeTruthy();
-    expect(view.getByText('settings.search.title')).toBeTruthy();
-    expect(view.getByText('settings.scrobbling.title')).toBeTruthy();
+    // The four conceptual levels are presentation only; the rows, routes and
+    // summaries they hold are the pre-existing ones.
+    expect(view.getByText('settings.sections.normal')).toBeTruthy();
+    expect(view.getByText('settings.sections.advanced')).toBeTruthy();
+    expect(view.getByText('settings.sections.developerDiagnostics')).toBeTruthy();
+    expect(view.getByText('settings.sections.about')).toBeTruthy();
+
+    for (const key of [
+      'settings.rows.server',
+      'settings.rows.library',
+      'settings.rows.player',
+      'settings.rows.appearance',
+      'settings.metadata.title',
+      'settings.home.title',
+      'settings.pages.title',
+      'settings.search.title',
+      'settings.listening.title',
+      'settings.scrobbling.title',
+      'settings.sections.connections',
+      'settings.diagnostics.title',
+      'settings.rows.privacyPolicy',
+      'settings.rows.termsOfUse',
+      'settings.rows.changelog',
+      'settings.rows.github',
+    ]) {
+      expect(view.getByText(key)).toBeTruthy();
+    }
   });
 
   /**

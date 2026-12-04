@@ -103,17 +103,18 @@ export default function Settings() {
                 </SettingsCard>
                 </Touchable>
 
-                {/* General */}
+                {/*
+                  Presentation levels only (Normal / Advanced / Developer
+                  Diagnostics): the same rows, routes, selectors and summaries
+                  as before, regrouped so the everyday path is short and the
+                  detailed / integration / consent controls sit together under
+                  Advanced, always visible. No persisted visibility preference
+                  and no master toggle — moving a row changes nothing it stores.
+                */}
                 <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                    {t('settings.sections.general')}
+                    {t('settings.sections.normal')}
                 </Text>
                 <SettingsCard>
-                    <SettingsRow
-                        label={t('settings.rows.server')}
-                        leftIcon={<Server size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/serverView')}
-                    />
-                    <SettingsDivider />
                     <SettingsRow
                         testID="settings-row-library"
                         label={t('settings.rows.library')}
@@ -134,22 +135,28 @@ export default function Settings() {
                     />
                     <SettingsDivider />
                     <SettingsRow
+                        label={t('settings.home.title')}
+                        leftIcon={<HomeIcon size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/homeView')}
+                    />
+                </SettingsCard>
+
+                <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
+                    {t('settings.sections.advanced')}
+                </Text>
+                <SettingsCard>
+                    <SettingsRow
+                        label={t('settings.rows.server')}
+                        leftIcon={<Server size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/serverView')}
+                    />
+                    <SettingsDivider />
+                    <SettingsRow
                         testID="settings-row-metadata"
                         label={t('settings.metadata.title')}
                         rightText={metadataSummary}
                         leftIcon={<Tags size={icons.secondary} color={colors.secondary} />}
                         onPress={() => router.push('/settings/metadataView')}
-                    />
-                </SettingsCard>
-
-                <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                    {t('settings.sections.discovery')}
-                </Text>
-                <SettingsCard>
-                    <SettingsRow
-                        label={t('settings.home.title')}
-                        leftIcon={<HomeIcon size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/homeView')}
                     />
                     <SettingsDivider />
                     <SettingsRow
@@ -179,31 +186,30 @@ export default function Settings() {
                         leftIcon={<Disc3 size={icons.secondary} color={colors.secondary} />}
                         onPress={() => router.push('/settings/scrobblingView')}
                     />
-                </SettingsCard>
-
-                {/*
-                  This card had no heading at all: the Discovery card led the one above
-                  it and "About" the one below, leaving Integrations and
-                  Downloaders reading as either the tail of General or as
-                  nothing. They are neither — they are the things Yuzic talks
-                  to besides your server.
-
-                  It used to carry a second row straight to the Downloads
-                  screen. That screen is a library collection — it lives on the
-                  Library tab with the other ways of browsing what you have,
-                  and a duplicate entry in Settings put the same screen in a
-                  place that configures things rather than opens them. Nothing
-                  was configured here; the row was a link, so removing it drops
-                  a way in and no setting.
-                */}
-                <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                    {t('settings.sections.connections')}
-                </Text>
-                <SettingsCard>
+                    <SettingsDivider />
                     <SettingsRow
                         label={t('settings.sections.connections')}
                         leftIcon={<Puzzle size={icons.secondary} color={colors.secondary} />}
                         onPress={() => router.push('/settings/connectionsView')}
+                    />
+                </SettingsCard>
+
+                {/*
+                  Diagnostics gets its own level rather than sitting inside
+                  About: it is a technical tool, not information about the app,
+                  and grouping it with the changelog buried the one row a
+                  reporter is told to open. Connections now lives as a row under
+                  Advanced beside the other integrations it configures.
+                */}
+                <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
+                    {t('settings.sections.developerDiagnostics')}
+                </Text>
+                <SettingsCard>
+                    <SettingsRow
+                        testID="settings-row-diagnostics"
+                        label={t('settings.diagnostics.title')}
+                        leftIcon={<Stethoscope size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/diagnosticsView')}
                     />
                 </SettingsCard>
 
@@ -229,21 +235,6 @@ export default function Settings() {
                         label={t('settings.rows.github')}
                         leftIcon={<Github size={icons.secondary} color={colors.secondary} />}
                         onPress={() => openLink('https://github.com/yuzicapp/yuzic')}
-                    />
-                    <SettingsDivider />
-                    {/*
-                      In About, beside the changelog and the repository: a
-                      reporter looking for somewhere to send a problem looks
-                      where the version number and the GitHub link are. It is
-                      a visible row rather than a hidden gesture because the
-                      point is that you can tell someone "Settings →
-                      Diagnostics → Share" and they can just do it.
-                    */}
-                    <SettingsRow
-                        testID="settings-row-diagnostics"
-                        label={t('settings.diagnostics.title')}
-                        leftIcon={<Stethoscope size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/diagnosticsView')}
                     />
                     <SettingsDivider />
                     <SettingsRow
