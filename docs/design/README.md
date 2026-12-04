@@ -4,6 +4,8 @@ Studi preservati con il loro contesto originale. I riferimenti a fasi sospese
 o priorità precedenti descrivono il momento dello studio; per lo stato attuale
 vale la [roadmap](../roadmap/current.md).
 
+- [6C.2 Search + Library](6C.2-Search-Library-Details-Implementation.md):
+  6C.2A preservata nel commit `ba2032b1`; 6C.2B pendente.
 - [6C.1 Home + Settings](6C.1-Home-Settings-Implementation.md): implementazione
   e test; [integrazione 6B](../phases/Yuzic-6B-6C-Reconciliation-20261204.md)
   verificata, 6C resta in sviluppo.

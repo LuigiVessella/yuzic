@@ -4,6 +4,18 @@ Queste istruzioni riguardano `LuigiVessella/yuzic`. La distribuzione originale
 `yuzicapp/yuzic` mantiene il proprio flusso, descritto in
 [upstream-release-reference.md](upstream-release-reference.md).
 
+## Checkout operativo e APK Test corrente
+
+Dal consolidamento del 4 dicembre 2026 si lavora solo in
+`C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`.
+La candidata integrata è `6C-test-r1`, sempre `com.arinora.rawarr.test`.
+`build/current-test-apk.json` identifica l’unico artefatto Test corrente con
+percorso, metadati e SHA-256 dopo la verifica. APK/manifest storici restano
+immutati e conservati; non sono altre varianti da installare. Aggiornare
+solo il package Test esistente sul Samsung SM-S9420 con `adb install -r`,
+previa verifica package/certificato. Nessun ascolto implicito.
+Vedere il [report operativo](phases/Yuzic-Single-Worktree-Test-APK-20261204.md).
+
 ## Identita e aggiornamenti Android
 
 Sia le prove da `develop` sia le release da `master` installano **Yuzic Test**:

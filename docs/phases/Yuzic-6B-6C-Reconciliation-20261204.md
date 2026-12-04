@@ -84,3 +84,9 @@ bundle Git incrementale verificato (richiede la baseline comune), sorgenti
 pertinenti e log dei gate. Gli snapshot privati restano separati e recuperabili.
 Qwen deve lavorare solo nel worktree 6C esistente; non estrarre copie dei
 sorgenti sopra il checkout e non ricreare branch/worktree.
+
+## Successivo consolidamento operativo
+
+La riconciliazione sopra rimane PASS storico. Il proprietario ha poi deciso
+un checkout unico: il percorso secondario qui indicato è superato. Vedere
+[checkout unico e APK corrente](Yuzic-Single-Worktree-Test-APK-20261204.md).

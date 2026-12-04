@@ -20,6 +20,14 @@ reachable; no visibility preference or Labs master toggle is persisted. See
 [integration gates](phases/Yuzic-6B-6C-Reconciliation-20261204.md).
 On-device visual/accessibility validation remains pending.
 
+## 6C.2A Search and Library
+
+Search keeps the localized hint within one line using `numberOfLines={1}`;
+Library group labels share Home’s vertical eyebrow spacing. Browse/results,
+routes, provider gates and persisted preferences are unchanged.
+[6C.2 implementation](design/6C.2-Search-Library-Details-Implementation.md)
+retains the original evidence; Artist/Album refinements remain pending.
+
 ## Presentation
 
 - Home retains its sections, ordering, pagination and settings. Quick Picks

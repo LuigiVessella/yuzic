@@ -15,7 +15,7 @@ gli esiti della revisione che descrivono, senza certificare build successive.
 | Ultima milestone validata | **6A.6.1 PASS**, secondo la chiusura del proprietario; [report Closure](phases/Yuzic-6A.6.1-Closure-Final-Report.md) |
 | Gate storico ancora aperto | **6A.7: sorgenti validati; gate finale r4 da verificare**, [report](phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md) |
 | 6B consolidata | **Chiusa per lo scope attuale, con limiti noti**, [tre incrementi e r2](phases/Yuzic-6B-Native-Playback-Report.md) |
-| Fase corrente | **6C Studio UI 2.0 in sviluppo**, nel worktree esistente `yuzic-6c-studio-ui`; [Home + Settings](design/6C.1-Home-Settings-Implementation.md), [riconciliazione e gate](phases/Yuzic-6B-6C-Reconciliation-20261204.md) |
+| Fase corrente | **6C in sviluppo: 6C.1 e 6C.2A integrate**, checkout unico `C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`; [consolidamento operativo e APK corrente](phases/Yuzic-Single-Worktree-Test-APK-20261204.md) |
 | Studio attuale e studi futuri | [Studio implementato](studio-ui.md), [studi di design](design/README.md) |
 | Milestone precedenti | [Indice dei report](phases/README.md) |
 | Handover e piani superati | [Archivio](archive/README.md) |

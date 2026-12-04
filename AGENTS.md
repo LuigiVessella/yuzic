@@ -1,5 +1,13 @@
 # Agent instructions for yuzic
 
+## Operational checkout
+
+Use `C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`, as the
+single operational checkout. The former 6C worktree paths in phase reports
+are historical; see [operational consolidation](docs/phases/Yuzic-Single-Worktree-Test-APK-20261204.md).
+Use the existing Test identity and the current APK pointer described in
+[build rules](docs/fork-releases.md); historical artifacts remain preserved.
+
 ## Docs map
 
 Start from [`docs/README.md`](docs/README.md) for canonical documents and the

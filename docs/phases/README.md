@@ -1,5 +1,8 @@
 # Report delle milestone
 
+- [Checkout unico e APK Test integrata](Yuzic-Single-Worktree-Test-APK-20261204.md):
+  stato operativo corrente, preservazione 6C.2A e gate Samsung.
+
 - [Riconciliazione 6B → 6C](Yuzic-6B-6C-Reconciliation-20261204.md): merge,
   gate integrati e handoff Qwen nel worktree 6C esistente.
 
