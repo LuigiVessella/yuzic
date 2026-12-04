@@ -88,6 +88,12 @@ const Search = () => {
             value={m.query}
             onChangeText={m.onSearchChange}
             onFocus={m.enterSearch}
+            // The localized placeholder is long enough to wrap on Android, and
+            // a wrapped hint is clipped to the field's single-line height — the
+            // Browse capture showed a dangling second line cut mid-glyph. One
+            // line keeps the hint inside the field at every font scale without
+            // shrinking any type.
+            numberOfLines={1}
             returnKeyType="search"
             onSubmitEditing={m.onSearchSubmit}
             // A library is full of names iOS has never seen — `pornophonique`,

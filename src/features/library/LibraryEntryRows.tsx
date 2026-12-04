@@ -264,11 +264,13 @@ const COUNT_KEY: Record<LibraryEntryKey, string> = {
 export default LibraryEntryRows
 
 const styles = StyleSheet.create({
+  // The same eyebrow rhythm Home's group headings use (6C.1), so the two tabs
+  // frame their groups on one vertical beat instead of each finding its own.
   sectionLabel: {
     ...typography.label,
     paddingHorizontal: spacing.page,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.sm,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.xs,
   },
   row: {
     flexDirection: 'row',
