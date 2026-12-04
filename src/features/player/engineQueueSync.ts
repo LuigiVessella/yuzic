@@ -63,6 +63,53 @@ export function createEngineQueueSync(deps: {
   }
 
   /**
+   * Realign a non-empty shadow with the engine when JavaScript returns.
+   *
+   * The engine keeps playing while JavaScript is suspended, and the events
+   * that would have told the app so reach no listener. `adoptEngineQueue`
+   * only fills an empty shadow, so a return over a populated one kept a stale
+   * active index until the next transition — the app showed the wrong song
+   * over the engine's music. This asks the engine once, on the foreground
+   * return the caller signals, and takes only what the engine owns:
+   * membership, order and the active index. The app's items — resolved URLs,
+   * headers, ephemeral Bridge resources — are kept by id, never re-resolved.
+   *
+   * A snapshot is ignored when a queue edit or a live transition landed during
+   * the read: that state is newer than the answer being applied. An empty
+   * answer is never taken as a clear, for the same reason `adoptEngineQueue`
+   * refuses one — the engine may simply not have received the app's queue yet.
+   *
+   * When the index moves, the outgoing figures become the left track's own
+   * last-known playhead, with no listened figure: the true ones went with the
+   * suspended events, and reusing the previous transition's would file one
+   * track's listen against another. The playhead understates what was heard
+   * while suspended — an undercount, never a double report.
+   */
+  async function reconcileAfterResume(): Promise<void> {
+    try {
+      const api = load();
+      const before = getShadow();
+      const [tracks, activeIndex] = await Promise.all([api.getQueue(), api.getActiveIndex()]);
+      const current = getShadow();
+      if (current.queue !== before.queue || current.activeIndex !== before.activeIndex) return;
+      if (tracks.length === 0) return;
+      const next = reconcileQueue(current, tracks, activeIndex);
+      const queueChanged = next.queue.length !== current.queue.length
+        || next.queue.some((item, at) => item.mediaId !== current.queue[at]?.mediaId);
+      const indexChanged = next.activeIndex !== current.activeIndex;
+      if (!queueChanged && !indexChanged) return;
+      setShadow(indexChanged
+        ? { ...next, outgoingProgress: current.progress, outgoingListenedSec: undefined }
+        : next);
+      if (queueChanged) emit({ type: 'queueChange' });
+      if (indexChanged) emit({ type: 'trackChange', index: next.activeIndex });
+    } catch {
+      // Silence, as reconcileWithEngine: a read that failed has nothing better
+      // to offer than the queue the app is already showing.
+    }
+  }
+
+  /**
    * Take a queue the engine already holds when this context starts listening.
    *
    * The car can start playback before the app's JavaScript hears anything —
@@ -123,6 +170,7 @@ export function createEngineQueueSync(deps: {
 
   return {
     reconcileWithEngine,
+    reconcileAfterResume,
     adoptEngineQueue,
     markEngineQueueKnown,
     reportTrackChange,

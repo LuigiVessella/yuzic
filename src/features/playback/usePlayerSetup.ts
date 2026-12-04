@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { AppState } from 'react-native';
 import { useSelector } from 'react-redux';
 
 import { getBackend } from '@/features/player/activeBackend';
@@ -35,6 +36,20 @@ export function usePlayerSetup(): void {
       }
     }
     getBackend().setCommands();
+  }, []);
+
+  // The engine keeps playing while JavaScript is suspended, and the events
+  // that would say so reach no listener. The foreground return is the moment
+  // to ask what it did — the same seam HomeLayout uses for the catalog.
+  useEffect(() => {
+    let last = AppState.currentState;
+    const subscription = AppState.addEventListener('change', state => {
+      if (last.match(/inactive|background/) && state === 'active') {
+        getBackend().reconcileAfterResume?.();
+      }
+      last = state;
+    });
+    return () => subscription.remove();
   }, []);
 
   // Selected as primitives and rebuilt here rather than selected as objects:

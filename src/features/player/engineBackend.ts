@@ -1,8 +1,7 @@
 import type { MediaItem } from './mediaItem';
 import { loudnessFor, type Loudness } from '@/domain/entities/Loudness';
-import type { BrowseItem } from './browse';
 import { followsPreviousInQueue } from './followsPrevious';
-import type { BrowseNode, EngineEvent, Progress, Track } from 'yuzic-engine';
+import type { EngineEvent, Progress, Track } from 'yuzic-engine';
 
 /**
  * yuzic-engine, wearing the shape the app already talks to.
@@ -91,19 +90,7 @@ export function applyEvent(shadow: Shadow, event: EngineEvent): Shadow {
       return { ...shadow, progress: event.progress };
 
     case 'trackChange':
-      // Position resets with the track. Carrying the old one forward would
-      // show the new track starting wherever the last one ended, for the
-      // fraction of a second until the next progress event corrects it —
-      // visible as a jump backwards on every track change.
-      return {
-        ...shadow,
-        activeIndex: event.index,
-        outgoingProgress: shadow.progress,
-        // Taken as sent, including absent: assigning unconditionally is what
-        // keeps a hard cut from reading the previous fade's figure.
-        outgoingListenedSec: event.previousListenedSec,
-        progress: { ...EMPTY_PROGRESS, durationSec: shadow.queue[event.index]?.duration ?? 0 },
-      };
+      return applyTrackChange(shadow, event, shadow.progress, event.previousListenedSec);
 
     case 'stateChange':
       return { ...shadow, playing: event.state === 'playing' };
@@ -114,6 +101,38 @@ export function applyEvent(shadow: Shadow, event: EngineEvent): Shadow {
       // a pure fold. error/remoteCommand are the host's business.
       return shadow;
   }
+}
+
+/**
+ * The fold behind a `trackChange`, with the outgoing figures handed in.
+ *
+ * `applyEvent` passes the shadow's current progress — the playhead of the
+ * track being left, true at the moment the event is folded. A change deferred
+ * behind pending transport is folded later, when the playhead has moved on,
+ * so it captures the figures at arrival and passes them here instead: the
+ * outgoing track's listen is settled from where it was left, not from where
+ * the fold happened to run.
+ *
+ * Position resets with the track. Carrying the old one forward would show the
+ * new track starting wherever the last one ended, for the fraction of a
+ * second until the next progress event corrects it — visible as a jump
+ * backwards on every track change. `outgoingListenedSec` is taken as sent,
+ * including absent: assigning unconditionally is what keeps a hard cut from
+ * reading the previous fade's figure.
+ */
+export function applyTrackChange(
+  shadow: Shadow,
+  event: Extract<EngineEvent, { type: 'trackChange' }>,
+  outgoingProgress: Progress,
+  outgoingListenedSec: number | undefined
+): Shadow {
+  return {
+    ...shadow,
+    activeIndex: event.index,
+    outgoingProgress,
+    outgoingListenedSec,
+    progress: { ...EMPTY_PROGRESS, durationSec: shadow.queue[event.index]?.duration ?? 0 },
+  };
 }
 
 /**
@@ -197,14 +216,12 @@ function engineUri(url: MediaItem['url'] | undefined): string {
   return '';
 }
 
-/**
- * The subset of `MediaItem` this needs, shared with `BrowseItem` (see
- * `toBrowseNode` below) so a browse-tree row converts to a wire `Track`
+/** The subset of `MediaItem` this needs, shared with `BrowseItem` (see
+ * `engineBrowseNode`) so a browse-tree row converts to a wire `Track`
  * through this exact function rather than a second hand-rolled copy of it —
  * which is how the browse tree's `playable` track used to lose the
- * `artworkUri` that the queue's version always carried.
- */
-interface EngineTrackInput {
+ * `artworkUri` that the queue's version always carried. */
+export interface EngineTrackInput {
   mediaId?: string;
   url: MediaItem['url'];
   title?: string;
@@ -318,64 +335,5 @@ export function toPlaybackProgress(progress: Progress): {
     position: progress.positionSec,
     duration: progress.durationSec,
     buffered: Math.max(0, progress.bufferedSec - progress.positionSec),
-  };
-}
-
-/** `BrowseItem` with `url` narrowed to present, for the one call site below. */
-function toEngineTrackInput(item: BrowseItem, url: string): EngineTrackInput {
-  return {
-    mediaId: item.mediaId,
-    url,
-    title: item.title,
-    artist: item.artist,
-    artworkUrl: item.artworkUrl,
-    duration: item.duration,
-    headers: item.headers,
-    artworkHeaders: item.artworkHeaders,
-  };
-}
-
-/**
- * One browse row, as the engine wants it.
- *
- * A row with a `url` becomes playable; one without becomes a folder and its
- * children are converted the same way. The app produces both, and which one a
- * row is cannot be told from its position in the tree — an album row and the
- * track rows beneath it sit at different depths in different categories.
- *
- * **A node's id is its path, not its `mediaId`.** The same song sits under
- * Favorites and under its album, and the same album under Recent and under
- * Albums. The engine resolves a tap by node id and keeps the first of any
- * repeated id, so with bare `mediaId`s a favourite song silently vanished
- * from its album and its playlists in the car. The path is unique by
- * construction; the track itself keeps its own id, which is what the queue,
- * the cache and scrobbling go by.
- */
-export function toBrowseNode(item: BrowseItem, parentId?: string): BrowseNode {
-  const id = parentId ? `${parentId}/${item.mediaId}` : item.mediaId;
-  const seen = new Set<string>();
-  return {
-    id,
-    title: item.title,
-    subtitle: item.artist,
-    ...(item.layout ? { layout: item.layout } : {}),
-    // The row's own thumbnail — not the same as `playable`'s artwork, since a
-    // folder has one and nothing to play. Headers go with it, or a protected
-    // server answers 401 for every one; see `BrowseItem.artworkHeaders`.
-    artworkUri: item.artworkUrl,
-    ...(item.artworkHeaders ? { artworkHeaders: item.artworkHeaders } : {}),
-    children: item.children?.map((child, index) => {
-      // Playlist entries are positions, not song identities. Repeated tracks
-      // keep their playable id but need distinct browse paths.
-      const parent = seen.has(child.mediaId) ? `${id}/entry-${index}` : id;
-      seen.add(child.mediaId);
-      return toBrowseNode(child, parent);
-    }),
-    // Same `toEngineTrack` the queue uses — see `EngineTrackInput` — so a
-    // playable browse row and a queued track agree on every field, artwork
-    // and headers included, instead of the browse tree hand-building a
-    // second, thinner copy of the same conversion.
-    playable: item.url ? toEngineTrack(toEngineTrackInput(item, item.url)) : undefined,
-    ...(item.action ? { action: item.action } : {}),
   };
 }

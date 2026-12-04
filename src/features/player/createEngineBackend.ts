@@ -5,13 +5,14 @@ import type { MediaItem } from './mediaItem';
 import type { PlayerBackend, BackendEvent } from './backend';
 import {
   applyEvent,
+  applyTrackChange,
   createShadow,
   shadowNamesTrack,
-  toBrowseNode,
   toEngineTrack,
   toPlaybackProgress,
   type Shadow,
 } from './engineBackend';
+import { toBrowseNode } from './engineBrowseNode';
 import { createEnginePlaybackSamples } from './enginePlaybackSamples';
 import { createEngineQueueSync } from './engineQueueSync';
 import { log } from '@/features/diagnostics/log';
@@ -168,8 +169,40 @@ export function createEngineBackend(): PlayerBackend {
     setShadow: next => { shadow = next; },
     emit,
   });
-  const { reconcileWithEngine, adoptEngineQueue, markEngineQueueKnown, reportTrackChange } = queueSync;
+  const { reconcileWithEngine, reconcileAfterResume, adoptEngineQueue, markEngineQueueKnown, reportTrackChange } = queueSync;
   let reconciliationPending = false;
+
+  /**
+   * One transition announced twice is one transition.
+   *
+   * The bridge can re-emit a track change — a native retry of a truncated file
+   * does — and folding it again would reset the outgoing figures and tell the
+   * app a change happened that did not, which is how one listen becomes two
+   * reports. Progress between two identical announcements is what proves the
+   * second is a real new occurrence: a repeat-one restart plays, and playing
+   * sends progress, while a re-emission sends nothing in between.
+   */
+  let lastFoldedTrackChange: { index: number; id: string; occurrence?: number } | null = null;
+  let progressSeenSinceTrackChange = false;
+  type TrackChangeEvent = Extract<Parameters<typeof applyEvent>[1], { type: 'trackChange' }>;
+  const isDuplicateTrackChange = (event: TrackChangeEvent) => {
+    // With the engine's occurrence tag, identity is exact: the same occurrence
+    // announced twice is one transition, whatever progress flowed between, and
+    // a new occurrence of the same id (a repeat-one restart) is a real one even
+    // with no progress between. Without the tag, fall back to the heuristic.
+    if (event.occurrence !== undefined && lastFoldedTrackChange?.occurrence !== undefined) {
+      return event.occurrence === lastFoldedTrackChange.occurrence;
+    }
+    return !!event.id &&
+      lastFoldedTrackChange?.index === event.index &&
+      lastFoldedTrackChange.id === event.id &&
+      !progressSeenSinceTrackChange;
+  };
+  const markTrackChangeFolded = (event: TrackChangeEvent) => {
+    lastFoldedTrackChange = event.id ? { index: event.index, id: event.id, occurrence: event.occurrence } : null;
+    progressSeenSinceTrackChange = false;
+  };
+
   const samplePlayback = createEnginePlaybackSamples(emit, id => !transportPending && queueSync.recoverNativeTrack(id));
   function afterTransport(reconcile: () => void) {
     if (!transportPending) {
@@ -208,14 +241,28 @@ export function createEngineBackend(): PlayerBackend {
         // list before it exists.
         if (!unsubscribeEngine) {
           unsubscribeEngine = api.addListener((event: Parameters<typeof applyEvent>[1]) => {
+            if (event.type === 'progress') progressSeenSinceTrackChange = true;
+            if (event.type === 'trackChange' && isDuplicateTrackChange(event)) return;
             if (event.type === 'trackChange' && transportPending && !shadowNamesTrack(shadow, event.index, event.id)) {
+              // True now, stale by the time the deferred fold runs: the
+              // playhead it must settle the outgoing track from has moved on.
+              const outgoing = shadow.progress;
+              const listened = event.previousListenedSec;
               afterTransport(() => {
-                if (shadowNamesTrack(shadow, event.index, event.id)) samplePlayback(event);
+                const named = shadowNamesTrack(shadow, event.index, event.id);
+                shadow = named
+                  ? applyTrackChange(shadow, event, outgoing, listened)
+                  : { ...shadow, outgoingProgress: outgoing, outgoingListenedSec: listened };
+                if (named) {
+                  markTrackChangeFolded(event);
+                  samplePlayback(event);
+                }
                 reportTrackChange(event.index, event.id);
               });
               return;
             }
             shadow = applyEvent(shadow, event);
+            if (event.type === 'trackChange') markTrackChangeFolded(event);
             samplePlayback(event);
             if (event.type === 'trackChange') {
               reportTrackChange(event.index, event.id);
@@ -376,6 +423,13 @@ export function createEngineBackend(): PlayerBackend {
 
     engineQueueKnown() {
       return queueSync.engineQueueKnown();
+    },
+
+    reconcileAfterResume() {
+      // Nothing to realign against until setup has asked the engine once;
+      // before that the shadow is the app's own prediction, not a stale copy.
+      if (!queueSync.engineQueueKnown()) return;
+      afterTransport(() => { void reconcileAfterResume(); });
     },
 
     clearBrowseTree() {

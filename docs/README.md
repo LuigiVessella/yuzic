@@ -14,7 +14,8 @@ gli esiti della revisione che descrivono, senza certificare build successive.
 | Roadmap e decisioni aperte | [Stato corrente e gate](roadmap/current.md) |
 | Ultima milestone validata | **6A.6.1 PASS**, secondo la chiusura del proprietario; [report Closure](phases/Yuzic-6A.6.1-Closure-Final-Report.md) |
 | Consolidamento corrente | **6A.7: sorgenti validati; gate finale r4 da verificare**, [report](phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md) |
-| Fase successiva | **6B Native Autonomous Playback**, [ramo preparato](roadmap/6B-preparation.md); implementazione subordinata al mandato e ai gate della [roadmap](roadmap/current.md#ingresso-in-6b) |
+| 6B consolidata | **Chiusa per lo scope attuale, con limiti noti**, [tre incrementi e r2](phases/Yuzic-6B-Native-Playback-Report.md) |
+| Fase corrente | **6C Studio UI 2.0 in sviluppo**, nel worktree esistente `yuzic-6c-studio-ui`; [stato e gate](roadmap/current.md) |
 | Studio attuale e studi futuri | [Studio implementato](studio-ui.md), [studi di design](design/README.md) |
 | Milestone precedenti | [Indice dei report](phases/README.md) |
 | Handover e piani superati | [Archivio](archive/README.md) |

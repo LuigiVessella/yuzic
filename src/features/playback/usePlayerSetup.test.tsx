@@ -1,4 +1,5 @@
 import React, { type ReactNode } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -13,6 +14,7 @@ var mockBackend = {
   setCrossfade: jest.fn(),
   setEqualizer: jest.fn(),
   setLoudness: jest.fn(),
+  reconcileAfterResume: jest.fn(),
 };
 /* eslint-enable no-var */
 jest.mock('@/features/player/activeBackend', () => ({ getBackend: () => mockBackend }));
@@ -39,5 +41,32 @@ describe('usePlayerSetup equalizer', () => {
 
     await act(async () => { store.dispatch(setEqualizerEnabled(true)); });
     expect(gainsSent()).toEqual(curve);
+  });
+});
+
+/**
+ * 6B — the engine keeps playing while JavaScript is suspended. Returning to
+ * the foreground is the app's chance to realign with what the engine did
+ * without events; the backend owns the reconciliation, the hook only says when.
+ */
+describe('usePlayerSetup foreground return', () => {
+  it('asks the backend to reconcile once on background → active, not on leaving', async () => {
+    mockBackend.reconcileAfterResume.mockClear();
+    let handler: ((state: AppStateStatus) => void) | undefined;
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, fn) => {
+      handler = fn as (state: AppStateStatus) => void;
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    (AppState as unknown as { currentState: string }).currentState = 'active';
+    const store = configureStore({ reducer: { settingsPlayback: settingsPlaybackReducer } });
+    const wrapper = ({ children }: { children: ReactNode }) => <Provider store={store}>{children}</Provider>;
+
+    const { unmount } = await renderHook(() => usePlayerSetup(), { wrapper });
+    await act(async () => { handler?.('background'); });
+    expect(mockBackend.reconcileAfterResume).not.toHaveBeenCalled();
+    await act(async () => { handler?.('active'); });
+    expect(mockBackend.reconcileAfterResume).toHaveBeenCalledTimes(1);
+    unmount();
+    spy.mockRestore();
   });
 });

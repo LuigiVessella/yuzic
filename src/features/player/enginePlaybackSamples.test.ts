@@ -64,6 +64,88 @@ it('reports cumulative time independently of seek and buffering and flushes at n
   expect(emit).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: id });
 });
 
+/**
+ * 6B second increment — occurrence-safe ended.
+ *
+ * `stateChange` carries no occurrence id (engine 1.3.2 contract), so an
+ * `ended` arriving after a transition can belong to the track being left.
+ * Attributing it to the track now active ends a song that just started and
+ * starts a continuation over music that is playing.
+ */
+it('does not end the new occurrence when a late ended belongs to the outgoing one', () => {
+  const emit = jest.fn();
+  const sample = createEnginePlaybackSamples(emit);
+  sample({ type: 'trackChange', id: 'a', index: 0 });
+  sample({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 199, durationSec: 200, bufferedSec: 200 } });
+  sample({ type: 'trackChange', id: 'b', index: 1 });
+  sample({ type: 'stateChange', state: 'ended' });
+  expect(emit.mock.calls.some(([event]) => event.type === 'queueEnded')).toBe(false);
+  // The new occurrence ends for real once it has produced its own evidence.
+  sample({ type: 'progress', id: 'b', playing: true, sequence: 2, progress: { positionSec: 200, durationSec: 200, bufferedSec: 200 } });
+  sample({ type: 'stateChange', state: 'ended' });
+  expect(emit).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: 'b' });
+});
+
+it('treats a same-id restart as a new occurrence the previous ended cannot end', () => {
+  const emit = jest.fn();
+  const sample = createEnginePlaybackSamples(emit);
+  sample({ type: 'trackChange', id: 'a', index: 0 });
+  sample({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 199, durationSec: 200, bufferedSec: 200 } });
+  // Repeat one: progress flowed between the announcements, so the backend
+  // forwards this as a real restart rather than a re-emission.
+  sample({ type: 'trackChange', id: 'a', index: 0 });
+  sample({ type: 'stateChange', state: 'ended' });
+  expect(emit.mock.calls.some(([event]) => event.type === 'queueEnded')).toBe(false);
+  sample({ type: 'progress', id: 'a', playing: true, sequence: 2, progress: { positionSec: 200, durationSec: 200, bufferedSec: 200 } });
+  sample({ type: 'stateChange', state: 'ended' });
+  expect(emit).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: 'a' });
+});
+
+/**
+ * 6B third increment — native occurrence identity.
+ *
+ * When the engine tags events with the occurrence they belong to, attribution
+ * is exact: no heuristic, no sampling window, and a repeat-one restart is a
+ * different occurrence of the same id. Events without the tag keep the
+ * second increment's fallback.
+ */
+it('accepts an ended carrying the current occurrence even with zero samples of it', () => {
+  const emit = jest.fn();
+  const sample = createEnginePlaybackSamples(emit);
+  sample({ type: 'trackChange', id: 'a', index: 0, occurrence: 1 });
+  sample({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 50, durationSec: 100, bufferedSec: 60 } });
+  sample({ type: 'trackChange', id: 'b', index: 1, occurrence: 2 });
+  // No progress for b yet: the occurrence tag is the proof, not a sample.
+  sample({ type: 'stateChange', state: 'ended', occurrence: 2 });
+  expect(emit).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: 'b' });
+});
+
+it('rejects an ended carrying a superseded occurrence even after the new one sampled near its end', () => {
+  const emit = jest.fn();
+  const sample = createEnginePlaybackSamples(emit);
+  sample({ type: 'trackChange', id: 'a', index: 0, occurrence: 1 });
+  // Repeat one: a new occurrence of the same id.
+  sample({ type: 'trackChange', id: 'a', index: 0, occurrence: 2 });
+  sample({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 99, durationSec: 100, bufferedSec: 100 } });
+  sample({ type: 'stateChange', state: 'ended', occurrence: 1 });
+  expect(emit.mock.calls.some(([event]) => event.type === 'queueEnded')).toBe(false);
+  sample({ type: 'stateChange', state: 'ended', occurrence: 2 });
+  expect(emit).toHaveBeenCalledWith({ type: 'queueEnded', mediaId: 'a' });
+});
+
+it('does not reset the playhead when a track change re-announces the same occurrence', () => {
+  const emit = jest.fn();
+  const sample = createEnginePlaybackSamples(emit);
+  const id = 'local:song:ext:externalStreaming:occ';
+  sample({ type: 'trackChange', id, index: 0, occurrence: 1 });
+  sample({ type: 'progress', id, playing: true, sequence: 1, progress: { positionSec: 50, durationSec: 100, bufferedSec: 60 } });
+  // A re-emission of the same occurrence is not a restart: the playhead stands.
+  sample({ type: 'trackChange', id, index: 0, occurrence: 1 });
+  sample({ type: 'progress', id, playing: true, sequence: 2, progress: { positionSec: 40, durationSec: 100, bufferedSec: 60 } });
+  const last = emit.mock.calls.filter(([event]) => event.type === 'bridgePlaybackSample').at(-1)?.[0];
+  expect(last).toMatchObject({ type: 'bridgePlaybackSample', mediaId: id, playing: false });
+});
+
 it('delivers buffered terminal evidence without restoring the previous active occurrence', () => {
   const emit = jest.fn();
   const old = 'local:song:ext:externalStreaming:a';

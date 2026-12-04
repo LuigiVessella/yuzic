@@ -873,3 +873,311 @@ it.each(['clearCache', 'setBrowseTree', 'setEqualizer'])('reports %s failure sep
   expect(seen).toContainEqual(expect.objectContaining({ type: 'operationError', kind: 'maintenance', operation }));
   expect(seen).not.toContainEqual(expect.objectContaining({ type: 'error' }));
 });
+
+/**
+ * 6B — native ownership of the transition.
+ *
+ * A track change the engine makes on its own (a MediaSession or car selection)
+ * while a transport command of the app's is still in flight is deferred until
+ * the transport settles. Deferring must not cost the transition its outgoing
+ * figures: they are what the outgoing track's listen and scrobble are settled
+ * from, and they are true at the moment the event arrives, not at the moment
+ * the deferred fold runs.
+ */
+it('folds a native track change deferred behind pending transport with the progress it arrived with', async () => {
+  const backend = createEngineBackend();
+  backend.setup();
+  await flush();
+  const seen: { type: string }[] = [];
+  backend.addListener((event: unknown) => seen.push(event as { type: string }));
+  backend.setMediaItems([item('a'), item('b')], 0);
+  await flush();
+  mockListener!({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 42, durationSec: 100, bufferedSec: 100 } });
+  let settle!: () => void;
+  mockReturns.skipToNext = new Promise<void>(resolve => { settle = resolve; });
+  backend.skipToNext();
+  await flush();
+  // The engine moves to a track the app never queued, as a car selection does.
+  mockListener!({ type: 'trackChange', index: 0, id: 'car', previousListenedSec: 40 });
+  await flush();
+  expect(seen.filter(event => event.type === 'trackChange')).toHaveLength(0);
+  mockReturns.getQueue = [{ id: 'car', uri: 'https://example/car', title: 'Car', durationSec: 90 }];
+  mockReturns.getActiveIndex = 0;
+  settle();
+  await backend.whenTransportSettles();
+  await flush();
+  expect(backend.getOutgoingProgress().position).toBe(42);
+  expect(backend.getOutgoingListenedSec()).toBe(40);
+  expect(seen.filter(event => event.type === 'trackChange')).toHaveLength(1);
+});
+
+/**
+ * A transition announced twice is one transition. The bridge can re-emit a
+ * track change (a native retry does), and every re-emission folded again would
+ * reset the outgoing figures and tell the app a change happened that did not —
+ * which is how one listen becomes two reports. Progress between two identical
+ * announcements is what proves the second is a real new occurrence, as a
+ * repeat-one restart is.
+ */
+it('ignores a duplicated track change until progress proves a new occurrence', async () => {
+  const backend = createEngineBackend();
+  backend.setup();
+  await flush();
+  const seen: { type: string }[] = [];
+  backend.addListener((event: unknown) => seen.push(event as { type: string }));
+  backend.setMediaItems([item('a'), item('b')], 0);
+  await flush();
+  const changes = () => seen.filter(event => event.type === 'trackChange').length;
+  mockListener!({ type: 'trackChange', index: 1, id: 'b', previousListenedSec: 12 });
+  await flush();
+  expect(changes()).toBe(1);
+  expect(backend.getOutgoingListenedSec()).toBe(12);
+  mockListener!({ type: 'trackChange', index: 1, id: 'b', previousListenedSec: 12 });
+  await flush();
+  expect(changes()).toBe(1);
+  expect(backend.getOutgoingListenedSec()).toBe(12);
+  mockListener!({ type: 'progress', id: 'b', playing: true, sequence: 2, progress: { positionSec: 7, durationSec: 100, bufferedSec: 100 } });
+  mockListener!({ type: 'trackChange', index: 1, id: 'b', previousListenedSec: 7 });
+  await flush();
+  expect(changes()).toBe(2);
+  expect(backend.getOutgoingListenedSec()).toBe(7);
+});
+
+/**
+ * 6B second increment — occurrence-safe native events.
+ *
+ * The engine's `stateChange` carries no occurrence id, so an `ended` that
+ * arrives after a transition can belong to the track being left. The seam
+ * must not end the track that just started: a false `queueEnded` starts a
+ * continuation over music that is playing.
+ */
+describe('a late ended after a native transition', () => {
+  it('does not end the track that just started, and ends it once it has its own evidence', async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems([item('a'), item('b')], 0);
+    await backend.whenTransportSettles();
+    const seen: { type: string; mediaId?: string }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string }));
+    mockListener!({ type: 'trackChange', index: 0, id: 'a' });
+    mockListener!({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 99, durationSec: 100, bufferedSec: 100 } });
+    // The advance folds first; the outgoing occurrence's ended arrives late.
+    mockListener!({ type: 'trackChange', index: 1, id: 'b' });
+    mockListener!({ type: 'stateChange', state: 'ended' });
+    expect(seen.filter(event => event.type === 'queueEnded')).toEqual([]);
+    mockListener!({ type: 'progress', id: 'b', playing: true, sequence: 2, progress: { positionSec: 100, durationSec: 100, bufferedSec: 100 } });
+    mockListener!({ type: 'stateChange', state: 'ended' });
+    expect(seen.filter(event => event.type === 'queueEnded')).toEqual([{ type: 'queueEnded', mediaId: 'b' }]);
+  });
+
+  it('a repeat-one restart is not ended by the previous occurrence\'s late ended', async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems([item('a')], 0);
+    await backend.whenTransportSettles();
+    const seen: { type: string }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string }));
+    mockListener!({ type: 'trackChange', index: 0, id: 'a' });
+    mockListener!({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 99, durationSec: 100, bufferedSec: 100 } });
+    mockListener!({ type: 'trackChange', index: 0, id: 'a', previousListenedSec: 99 });
+    mockListener!({ type: 'stateChange', state: 'ended' });
+    expect(seen.filter(event => event.type === 'queueEnded')).toEqual([]);
+  });
+});
+
+/**
+ * 6B second increment — reconciliation when JavaScript returns.
+ *
+ * The engine keeps playing while JavaScript is suspended. Returning over a
+ * non-empty shadow must realign the active index with the engine without
+ * wiping the app's items, duplicating transitions, or overtaking commands
+ * still in flight.
+ */
+describe('reconciliation when JavaScript returns over a non-empty queue', () => {
+  async function playingBackend(ids: string[], activeIndex = 0) {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems(ids.map(id => item(id)), activeIndex);
+    await backend.whenTransportSettles();
+    return backend;
+  }
+
+  it('realigns the active index and settles the left track from its last known playhead', async () => {
+    const backend = await playingBackend(['a', 'b', 'c']);
+    mockListener!({ type: 'trackChange', index: 0, id: 'a' });
+    mockListener!({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 40, durationSec: 100, bufferedSec: 60 } });
+    const seen: { type: string; index?: number }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string; index?: number }));
+    // JS was suspended while the engine advanced to c; no event reached it.
+    mockReturns.getQueue = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    mockReturns.getActiveIndex = 2;
+    backend.reconcileAfterResume();
+    await flush();
+    expect(backend.getActiveMediaItemIndex()).toBe(2);
+    expect(seen.filter(event => event.type === 'trackChange')).toEqual([{ type: 'trackChange', index: 2 }]);
+    expect(seen.some(event => event.type === 'queueChange')).toBe(false);
+    // The left track's own last-known playhead, not the previous transition's.
+    expect(backend.getOutgoingProgress().position).toBe(40);
+    expect(backend.getOutgoingListenedSec()).toBeUndefined();
+  });
+
+  it('says nothing when the engine has not moved', async () => {
+    const backend = await playingBackend(['a', 'b']);
+    const seen: unknown[] = [];
+    backend.addListener((event: unknown) => seen.push(event));
+    mockReturns.getQueue = [{ id: 'a' }, { id: 'b' }];
+    mockReturns.getActiveIndex = 0;
+    backend.reconcileAfterResume();
+    await flush();
+    expect(backend.getActiveMediaItemIndex()).toBe(0);
+    expect(seen).toEqual([]);
+  });
+
+  it('waits for pending transport before reading the engine', async () => {
+    const backend = await playingBackend(['a', 'b']);
+    let settle!: () => void;
+    mockReturns.skipToNext = new Promise<void>(resolve => { settle = resolve; });
+    backend.skipToNext();
+    await flush();
+    const readsBefore = named('getQueue').length;
+    mockReturns.getQueue = [{ id: 'a' }, { id: 'b' }];
+    mockReturns.getActiveIndex = 1;
+    backend.reconcileAfterResume();
+    await flush();
+    expect(named('getQueue').length).toBe(readsBefore);
+    settle();
+    await backend.whenTransportSettles();
+    await flush();
+    expect(named('getQueue').length).toBe(readsBefore + 1);
+    expect(backend.getActiveMediaItemIndex()).toBe(1);
+  });
+
+  it('ignores a snapshot a live transition has already superseded', async () => {
+    const backend = await playingBackend(['a', 'b', 'c']);
+    let answer!: (tracks: { id: string }[]) => void;
+    mockReturns.getQueue = new Promise<{ id: string }[]>(resolve => { answer = resolve; });
+    mockReturns.getActiveIndex = 2;
+    backend.reconcileAfterResume();
+    await flush();
+    const seen: { type: string; index?: number }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string; index?: number }));
+    mockListener!({ type: 'trackChange', index: 1, id: 'b' });
+    answer([{ id: 'a' }, { id: 'b' }, { id: 'c' }]);
+    await flush();
+    expect(backend.getActiveMediaItemIndex()).toBe(1);
+    expect(seen.filter(event => event.type === 'trackChange')).toEqual([{ type: 'trackChange', index: 1 }]);
+  });
+
+  it('does not wipe the queue when the engine answers empty', async () => {
+    const backend = await playingBackend(['a', 'b']);
+    const seen: unknown[] = [];
+    backend.addListener((event: unknown) => seen.push(event));
+    mockReturns.getQueue = [];
+    mockReturns.getActiveIndex = 0;
+    backend.reconcileAfterResume();
+    await flush();
+    expect(backend.getQueue().map((i: MediaItem) => i.mediaId)).toEqual(['a', 'b']);
+    expect(seen).toEqual([]);
+  });
+
+  it("keeps the app's own ephemeral Bridge item when it takes the engine's index", async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    const bridgeId = 'local:song:ext:externalStreaming:session';
+    const bridge = item(bridgeId, { ephemeral: true, headers: { Authorization: 'Bearer x' } });
+    backend.setMediaItems([item('a'), bridge], 0);
+    await backend.whenTransportSettles();
+    mockReturns.getQueue = [{ id: 'a' }, { id: bridgeId }];
+    mockReturns.getActiveIndex = 1;
+    backend.reconcileAfterResume();
+    await flush();
+    expect(backend.getActiveMediaItem()).toMatchObject({
+      mediaId: bridgeId, ephemeral: true, headers: { Authorization: 'Bearer x' },
+    });
+    expect(backend.getActiveMediaItem()?.url).toBe(`https://example/${bridgeId}`);
+  });
+
+  it('still folds a Next and a queue tap after reconciling', async () => {
+    const backend = await playingBackend(['a', 'b', 'c']);
+    mockReturns.getQueue = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    mockReturns.getActiveIndex = 1;
+    backend.reconcileAfterResume();
+    await flush();
+    const seen: { type: string; index?: number }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string; index?: number }));
+    backend.skipToNext();
+    await backend.whenTransportSettles();
+    mockListener!({ type: 'trackChange', index: 2, id: 'c' });
+    expect(backend.getActiveMediaItemIndex()).toBe(2);
+    backend.skipToIndex(0);
+    await backend.whenTransportSettles();
+    mockListener!({ type: 'trackChange', index: 0, id: 'a' });
+    expect(backend.getActiveMediaItemIndex()).toBe(0);
+    expect(seen.filter(event => event.type === 'trackChange').map(event => event.index)).toEqual([2, 0]);
+  });
+});
+
+/**
+ * 6B third increment — the engine's occurrence tag makes attribution exact.
+ *
+ * A re-emission carries the same occurrence and is dropped even when progress
+ * flowed between (the heuristic would have read it as a restart); a real
+ * repeat-one restart carries a new occurrence and is folded even with no
+ * progress between. A late ended is judged by the occurrence it names, not by
+ * whatever is active now.
+ */
+describe('native occurrence identity', () => {
+  it('drops a re-emission with the same occurrence even when progress flowed between', async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems([item('a'), item('b')], 0);
+    await backend.whenTransportSettles();
+    const seen: { type: string }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string }));
+    mockListener!({ type: 'trackChange', index: 1, id: 'b', occurrence: 1, previousListenedSec: 12 });
+    await flush();
+    mockListener!({ type: 'progress', id: 'b', playing: true, sequence: 1, progress: { positionSec: 7, durationSec: 100, bufferedSec: 100 } });
+    mockListener!({ type: 'trackChange', index: 1, id: 'b', occurrence: 1, previousListenedSec: 12 });
+    await flush();
+    expect(seen.filter(event => event.type === 'trackChange')).toHaveLength(1);
+    expect(backend.getOutgoingListenedSec()).toBe(12);
+  });
+
+  it('folds a repeat-one restart with a new occurrence even with no progress between', async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems([item('a')], 0);
+    await backend.whenTransportSettles();
+    const seen: { type: string }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string }));
+    mockListener!({ type: 'trackChange', index: 0, id: 'a', occurrence: 1 });
+    mockListener!({ type: 'trackChange', index: 0, id: 'a', occurrence: 2, previousListenedSec: 99 });
+    await flush();
+    expect(seen.filter(event => event.type === 'trackChange')).toHaveLength(2);
+    expect(backend.getOutgoingListenedSec()).toBe(99);
+  });
+
+  it('judges a late ended by the occurrence it names, not the active track', async () => {
+    const backend = createEngineBackend();
+    backend.setup();
+    await flush();
+    backend.setMediaItems([item('a'), item('b')], 0);
+    await backend.whenTransportSettles();
+    const seen: { type: string; mediaId?: string }[] = [];
+    backend.addListener((event: unknown) => seen.push(event as { type: string }));
+    mockListener!({ type: 'trackChange', index: 0, id: 'a', occurrence: 1 });
+    mockListener!({ type: 'progress', id: 'a', playing: true, sequence: 1, progress: { positionSec: 99, durationSec: 100, bufferedSec: 100 } });
+    mockListener!({ type: 'trackChange', index: 1, id: 'b', occurrence: 2 });
+    mockListener!({ type: 'stateChange', state: 'ended', occurrence: 1 });
+    expect(seen.filter(event => event.type === 'queueEnded')).toEqual([]);
+    // b's own ended is accepted with no sample of b: the tag is the proof.
+    mockListener!({ type: 'stateChange', state: 'ended', occurrence: 2 });
+    expect(seen.filter(event => event.type === 'queueEnded')).toEqual([{ type: 'queueEnded', mediaId: 'b' }]);
+  });
+});
