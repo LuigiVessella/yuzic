@@ -2,6 +2,8 @@ param(
     [ValidateSet('Test', 'Release')][string]$Channel = 'Test',
     [ValidatePattern('^([a-zA-Z0-9.-]+)?$')]
     [string]$Phase = '',
+    [ValidatePattern('^build(?:/[a-zA-Z0-9_-]+)*$')]
+    [string]$OutputDirectory = 'build',
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -11,6 +13,15 @@ $config = Read-ForkConfig
 $version = Get-ForkVersion
 if ($Channel -eq 'Release') { Assert-ForkReleaseVersion $version }
 $versionName = if ($Channel -eq 'Test') { "$version-test" } else { $version }
+$phaseSuffix = if ($Phase) { "-fase-$Phase" } else { "" }
+$apk = Join-Path $ForkRoot "$OutputDirectory/Yuzic-Test-$version$phaseSuffix-arm64.apk"
+$metadataPath = [IO.Path]::ChangeExtension($apk, '.json')
+if ($OutputDirectory -ne 'build') {
+    if ($Channel -ne 'Test') { throw 'A custom output directory is available for Test builds only.' }
+    if ((Test-Path -LiteralPath $apk) -or (Test-Path -LiteralPath $metadataPath)) {
+        throw 'A Test artifact already exists in this output directory.'
+    }
+}
 Initialize-ForkTools
 $keyStore = Join-Path $ForkRoot 'android/app/debug.keystore'
 $signer = Get-ForkSigner $keyStore
@@ -75,9 +86,7 @@ try {
     }
     $certs = & "$env:ANDROID_HOME/build-tools/36.0.0/apksigner.bat" verify --print-certs $builtApk
     if ($LASTEXITCODE -ne 0 -or -not ($certs -match "certificate SHA-256 digest: $signer")) { throw 'APK signing certificate verification failed.' }
-    $phaseSuffix = if ($Phase) { "-fase-$Phase" } else { "" }
-
-    $apk = Join-Path $ForkRoot "build/Yuzic-Test-$version$phaseSuffix-arm64.apk"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $apk) | Out-Null
     Copy-Item -LiteralPath $builtApk -Destination $apk
     $metadata = [ordered]@{
     version = $version
@@ -93,7 +102,7 @@ try {
     signerSha256 = $signer
     sha256 = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-    Write-ForkText ([IO.Path]::ChangeExtension($apk, '.json')) ($metadata | ConvertTo-Json)
+    Write-ForkText $metadataPath ($metadata | ConvertTo-Json)
     Write-Output "APK_READY=$apk"
 } finally {
     foreach ($relative in $originals.Keys) { [IO.File]::WriteAllBytes((Join-Path $ForkRoot $relative), $originals[$relative]) }

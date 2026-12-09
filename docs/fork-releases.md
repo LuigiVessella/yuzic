@@ -8,12 +8,13 @@ Queste istruzioni riguardano `LuigiVessella/yuzic`. La distribuzione originale
 
 Dal consolidamento del 4 dicembre 2026 si lavora solo in
 `C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`.
-La candidata integrata è `6C-test-r1`, sempre `com.arinora.rawarr.test`.
-`build/current-test-apk.json` identifica l’unico artefatto Test corrente con
-percorso, metadati e SHA-256 dopo la verifica. APK/manifest storici restano
-immutati e conservati; non sono altre varianti da installare. Aggiornare
-solo il package Test esistente sul Samsung SM-S9420 con `adb install -r`,
-previa verifica package/certificato. Nessun ascolto implicito.
+`build/current-test-apk.json` identifica la fase e l'unico artefatto corrente
+del package `com.arinora.rawarr.test` con percorso, metadati e SHA-256 dopo la
+verifica. APK e manifest storici restano disponibili. Il Samsung SM-S9420 era
+il target della r1. Per la r2 Collaborative Discovery i target autorizzati
+sono il Mi MIX 2S (`polaris`) e il Samsung SM-S9420 (`m1q`).
+Usare `adb -s <seriale_verificato> install -r`
+dopo le verifiche di dispositivo, package e certificato. Nessun ascolto implicito.
 Vedere il [report operativo](phases/Yuzic-Single-Worktree-Test-APK-20261204.md).
 
 ## Identita e aggiornamenti Android
@@ -138,6 +139,10 @@ build/Yuzic-Test-<versione-package.json>-arm64.json
 Il JSON registra commit, presenza di modifiche locali, canale, versione,
 codice Android, firma e hash dell'APK. Il nome del file delle prove puo essere
 riutilizzato: non e una release immutabile.
+
+Per conservare un artefatto Test esistente della stessa fase, usare
+`-OutputDirectory build/<sottocartella>`. Il builder rifiuta la sovrascrittura
+in tale directory e il package Test resta identico.
 
 Il vecchio `build/local-test/build.ps1` su questa macchina e un rimando allo
 script versionato. Rimane utilizzabile, ma `build/` e ignorata da Git: dopo un
