@@ -22,6 +22,23 @@ export function withAudioFeature(artist: string, featuring: string) {
   return lead && guest && lead !== guest && !lead.endsWith(` & ${guest}`) ? `${lead} & ${guest}` : lead;
 }
 
+const TITLE_CREDIT = /^\s*(?:feat\.?|ft\.?|featuring|con|with|avec)\s+(.+)$/i;
+
+/**
+ * The co-credit a title states about itself, read back from the parenthetical
+ * that `audioTitle` deliberately leaves inside the title.
+ *
+ * `FEATURE` only treats `con`/`with`/`avec` as a credit in square brackets, so
+ * a romance-language catalogue title such as `Amica (con Madame)` keeps its
+ * guest as title text and reports no `featuring`. The recording is still a
+ * duet, and another catalogue will file the same audio as `… (feat. Madame)`.
+ * A suffix that is a subtitle or an edition (`(Part II)`, `(Due vite)`) is not
+ * a credit and yields the empty string.
+ */
+export function statedTitleCredit(suffix: string) {
+  return suffix.match(TITLE_CREDIT)?.[1]?.trim() ?? '';
+}
+
 export function pairedArtist(title: string, track: string) {
   for (const separator of SEPARATORS) {
     if (title.endsWith(separator + track)) return title.slice(0, -(separator.length + track.length)).trim();

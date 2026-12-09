@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import type { Song } from '@/domain/entities/Song';
-import { startBridgeTrack, waitForBridgeAudio, cancelBridgeTrack } from '@/providers/integration/externalStreaming/client';
+import { BridgeError, startBridgeTrack, waitForBridgeAudio, cancelBridgeTrack } from '@/providers/integration/externalStreaming/client';
 import { useBridgePlayback } from './useBridgePlayback';
 import { createBridgePlaybackReporter } from './bridgePlaybackReporter';
 import { createPlaybackSession, type PlaybackSession } from '@/features/playback/playbackSession';
@@ -108,6 +108,60 @@ it('never substitutes a clip when the Bridge cannot connect', async () => {
   expect(notify.error).toHaveBeenCalledWith('externalStreaming.playFailed');
 });
 
+it('does not request the same incompatible recording again until the cooldown expires', async () => {
+  let now = Date.now();
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  const instantCrush = {
+    ...song, localId: 'personal:instant-crush' as Song['localId'], title: 'Instant Crush',
+    artist: { ...song.artist, name: 'Daft Punk feat. Julian Casablancas' },
+    externalIds: { mbid: 'dbc0da50-4bc6-4230-9e7b-136b5dc2b31a' }, durationSeconds: 338,
+  };
+  const radioEdit = { ...ready, selectedSource: {
+    ...ready.selectedSource, sourceTitle: instantCrush.title, sourceArtist: instantCrush.artist.name, durationMs: 253_000,
+  } };
+  jest.mocked(waitForBridgeAudio).mockResolvedValue(radioEdit);
+  const { result } = await renderPlayback();
+  await act(async () => { await result.current.playRecording(instantCrush, 'discovery'); });
+  await act(async () => {
+    await result.current.playRecording({ ...instantCrush, localId: song.localId }, 'discovery');
+  });
+  expect(startBridgeTrack).toHaveBeenCalledTimes(1);
+  expect(cancelBridgeTrack).toHaveBeenCalledTimes(1);
+  expect(mockPlayExternal).not.toHaveBeenCalled();
+  expect(notify.error).toHaveBeenLastCalledWith('externalStreaming.incompatibleSourceCooldown');
+
+  now += 121_000;
+  await act(async () => { await result.current.playRecording(instantCrush, 'discovery'); });
+  expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+  expect(mockPlayExternal).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['UPSTREAM_AUTH_FAILED', 'sourceAuthenticationRequired'],
+  ['PREPARATION_TIMEOUT', 'sourceTemporarilyUnavailable'],
+  ['TIMEOUT', 'sourceTemporarilyUnavailable'],
+  ['UPSTREAM_STREAM_FAILED', 'playFailed'],
+])('keeps the existing playback when a new preparation returns %s', async (code, message) => {
+  jest.mocked(startBridgeTrack).mockResolvedValueOnce('session-1').mockResolvedValueOnce('failed-session');
+  jest.mocked(waitForBridgeAudio).mockResolvedValueOnce(ready)
+    .mockRejectedValueOnce(new BridgeError(code));
+  const register = jest.spyOn(reporter, 'register');
+  const commit = jest.spyOn(reporter, 'commit');
+  const { result } = await renderPlayback();
+  await act(async () => { await result.current.playRecording(song); });
+  const playing = mockPlayExternal.mock.calls[0][0];
+  await act(async () => { await result.current.playRecording({ ...song, title: 'Next song' }); });
+  expect(notify.error).toHaveBeenCalledWith(`externalStreaming.${message}`);
+  expect(mockPlayExternal).toHaveBeenCalledTimes(1);
+  expect(mockPlaySong).not.toHaveBeenCalled();
+  expect(register).toHaveBeenCalledTimes(1);
+  expect(commit).toHaveBeenCalledTimes(1);
+  expect(reporter.isActive(playing.song.localId)).toBe(true);
+  expect(cancelBridgeTrack).toHaveBeenCalledTimes(1);
+  expect(cancelBridgeTrack).toHaveBeenCalledWith(mockConnection, 'failed-session');
+  expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+});
+
 it('opens a new Bridge occurrence when repeating the same compatible recording', async () => {
   jest.mocked(startBridgeTrack).mockResolvedValueOnce('session-1').mockResolvedValueOnce('session-2');
   jest.mocked(waitForBridgeAudio).mockResolvedValueOnce(ready)
@@ -192,7 +246,7 @@ it('hands off to the native player only after readiness', async () => {
 it('rejects an incompatible manual source before player handoff or reporting', async () => {
   const confirm = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   jest.mocked(waitForBridgeAudio).mockResolvedValueOnce({
-    ...ready, selectedSource: { ...ready.selectedSource, sourceTitle: 'Another recording' },
+    ...ready, selectedSource: { ...ready.selectedSource, sourceArtist: 'Another artist' },
   });
   const register = jest.spyOn(reporter, 'register');
   const { result } = await renderPlayback();
@@ -286,4 +340,112 @@ it('keeps the second request visible and cleans up only the first session', asyn
   expect(mockPlayExternal.mock.calls[0][1].shouldPlay()).toBe(false);
   expect(cancelBridgeTrack).toHaveBeenCalledTimes(1);
   expect(cancelBridgeTrack).toHaveBeenCalledWith(mockConnection, 'first');
+});
+
+// TASK A1 — the Bridge now resolves multiple candidates itself and reports the
+// attempt outcome. The client must play a ready compatible source regardless of
+// how many candidates were tried, capture a genuine "wrong recording" / "nothing
+// matched" as a bounded cooldown so it never re-issues an identical request, and
+// keep a merely-transient failure (audio unavailable / timeout) freely retryable.
+describe('H1 bridge fallback', () => {
+  it('plays a source the Bridge selected after rejecting an earlier candidate', async () => {
+    jest.mocked(waitForBridgeAudio)
+      .mockResolvedValueOnce({ ...ready, attemptCount: 2, rejectedReasons: ['INCOMPATIBLE_SOURCE'], fallbackLevel: 1 })
+      .mockResolvedValueOnce(ready);
+    const { result } = await renderPlayback();
+    await act(async () => { await result.current.playRecording({ ...song,
+      externalIds: { mbid: 'fallback-recording' } }, 'discovery'); });
+    expect(mockPlayExternal).toHaveBeenCalledTimes(1);
+    expect(notify.error).not.toHaveBeenCalled();
+    // No recording-level lock: a second attempt is allowed.
+    await act(async () => { await result.current.playRecording({ ...song,
+      externalIds: { mbid: 'fallback-recording' } }, 'discovery'); });
+    expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['NO_MATCH', 'externalStreaming.noMatch', true],
+    ['INCOMPATIBLE_SOURCE', 'externalStreaming.incompatibleSource', true],
+    ['AUDIO_UNAVAILABLE', 'externalStreaming.audioUnavailable', false],
+    ['PREPARATION_TIMEOUT', 'externalStreaming.sourceTemporarilyUnavailable', false],
+  ] as const)('interprets a terminal %s outcome, cooldown=%s', async (code, message, locks) => {
+    let now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    jest.mocked(waitForBridgeAudio).mockRejectedValue(new BridgeError(code, undefined, { attemptCount: 3, rejectedReasons: [code] }));
+    const target = { ...song, externalIds: { mbid: 'blocked-recording' } };
+    const { result } = await renderPlayback();
+    await act(async () => { await result.current.playRecording(target, 'discovery'); });
+    expect(notify.error).toHaveBeenLastCalledWith(message);
+    expect(cancelBridgeTrack).toHaveBeenCalledTimes(1);
+    await act(async () => { await result.current.playRecording(target, 'discovery'); });
+    if (locks) {
+      // An identical request is not re-issued only because the Bridge exhausted its candidates.
+      expect(startBridgeTrack).toHaveBeenCalledTimes(1);
+      expect(notify.error).toHaveBeenLastCalledWith(code === 'NO_MATCH'
+        ? 'externalStreaming.sourceTemporarilyUnavailable'
+        : 'externalStreaming.incompatibleSourceCooldown');
+      now += 121_000;
+      await act(async () => { await result.current.playRecording(target, 'discovery'); });
+      expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+    } else {
+      // A transient failure never locks the recording: an immediate retry is legitimate.
+      expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+    }
+  });
+});
+
+// TASK A2 — the served title repeated the co-credit the requested title already
+// states (`Amica (con Madame)` vs `… (feat. Madame)`), which the evidence check
+// read as an artist conflict and answered by releasing a session that had just
+// become ready. The correct recording must reach handoff, and a handoff that the
+// user superseded must not lock the recording as if it were a wrong one.
+const duet = { ...song, localId: 'deezer:amica' as Song['localId'], title: 'Amica (con Madame)',
+  artist: { name: 'Annalisa' }, album: { title: 'Amica' }, contentKind: 'song', durationSeconds: 232,
+  externalIds: { mbid: '0a1b2c3d-0000-4000-8000-00000000000a' } } as Song;
+const duetReady = { ...ready, selectedSource: {
+  ...ready.selectedSource, sourceTitle: 'Amica (con Madame) (feat. Madame)',
+  displayTitle: 'Amica (con Madame) (feat. Madame)', sourceArtist: 'Annalisa', durationMs: 233_000,
+} };
+
+it('hands off a duet whose source repeats the credit stated in the title', async () => {
+  jest.mocked(waitForBridgeAudio).mockResolvedValueOnce(duetReady);
+  const register = jest.spyOn(reporter, 'register');
+  const { result } = await renderPlayback();
+  await act(async () => { await result.current.playRecording(duet, 'discovery'); });
+  expect(mockPlayExternal).toHaveBeenCalledTimes(1);
+  expect(cancelBridgeTrack).not.toHaveBeenCalled();
+  expect(notify.error).not.toHaveBeenCalled();
+  const resource = mockPlayExternal.mock.calls[0][0];
+  expect(resource.song.title).toBe('Amica (con Madame)');
+  // Unverified audio is never credited with the requested recording MBID.
+  expect(resource.song.externalIds).toEqual({});
+  expect(resource.bridgeReplay).toBe(duet);
+  expect(register).toHaveBeenCalledWith(expect.any(String), mockConnection, 'session-1', 233,
+    expect.any(Function), undefined, expect.any(Function), { occurrenceId: expect.any(String), queueOccurrenceId: expect.any(String) });
+});
+
+it('releases a ready session the user superseded without treating it as a rejection', async () => {
+  let now = Date.now();
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  let open!: (resource: typeof duetReady) => void;
+  jest.mocked(waitForBridgeAudio).mockImplementationOnce((_connection, _id, _signal, onProgress) =>
+    new Promise(resolve => { open = resolve; onProgress(60); })
+  );
+  const { result } = await renderPlayback();
+  let preparing!: Promise<void>;
+  await act(async () => { preparing = result.current.playRecording(duet, 'discovery'); });
+  await waitFor(() => expect(result.current.pending?.progress).toBe(60));
+  await act(async () => {
+    playback.beginPlaybackIntent();
+    open({ ...duetReady, selectedSource: { ...duetReady.selectedSource, sourceArtist: 'Another artist' } });
+    await preparing;
+  });
+  expect(mockPlayExternal).not.toHaveBeenCalled();
+  expect(cancelBridgeTrack).toHaveBeenCalledWith(mockConnection, 'session-1');
+  expect(notify.error).not.toHaveBeenCalled();
+  // A cancellation earns no cooldown, so the same recording is playable again at once.
+  jest.mocked(waitForBridgeAudio).mockResolvedValueOnce(duetReady);
+  await act(async () => { await result.current.playRecording(duet, 'discovery'); });
+  expect(startBridgeTrack).toHaveBeenCalledTimes(2);
+  expect(mockPlayExternal).toHaveBeenCalledTimes(1);
 });

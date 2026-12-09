@@ -65,6 +65,18 @@ it('uses complete featuring credits from the title or structured catalogue', () 
   expect(bridgeSourceEvidence(seed, { ...video, sourceArtist: 'Artist', sourceTitle: 'Song' }).outcome).toBe('ambiguous');
 });
 
+it('accepts equivalent Instant Crush credits and rejects a conflicting catalogue artist', () => {
+  const requested = { ...song, title: 'Instant Crush', artist: { ...song.artist, name: 'Daft Punk, Julian Casablancas' },
+    durationSeconds: 337 };
+  const selected = { ...video, sourceTitle: requested.title, durationMs: 334_000,
+    fieldProvenance: { title: 'musicCatalog', artist: 'musicCatalog' } } as const;
+  expect(bridgeSourceEvidence(requested, { ...selected, sourceArtist: 'Daft Punk feat. Julian Casablancas' }).outcome)
+    .toBe('compatible');
+  expect(bridgeSourceEvidence(requested, { ...selected, sourceArtist: 'Daft Punk & Another Artist' })).toEqual({
+    outcome: 'incompatible', reason: 'artist-mismatch',
+  });
+});
+
 it('preserves old paired labels and accepts exact live editions without conflating them', () => {
   const old = { selectionId: 'old', sourceType: 'unknown', displayTitle: 'Artist - Song',
     durationMs: 200_000, identityStatus: 'unverified' } as const;
@@ -153,4 +165,65 @@ it('keeps letters that differ by a combining mark outside the Latin script', () 
   const expected = { ...song, title: 'ばら' };
   expect(bridgeSourceEvidence(expected, { ...source, sourceTitle: 'ばら' }).outcome).toBe('compatible');
   expect(bridgeSourceEvidence(expected, { ...source, sourceTitle: 'はら' }).outcome).toBe('incompatible');
+});
+
+// TASK A2 — a romance-language catalogue states a duet inside the title
+// (`Amica (con Madame)`) while the served file repeats the same guest as
+// `(feat. Madame)`. The repeated credit is the same person, so it corroborates
+// the identity instead of conflicting with it; a credit the expected identity
+// never states still conflicts.
+const duet = { ...song, title: 'Amica (con Madame)', artist: { ...song.artist, name: 'Annalisa' },
+  album: { ...song.album, title: 'Amica' }, durationSeconds: 232 } as Song;
+const served = (title: string, sourceArtist = 'Annalisa'): BridgeSelectedSource => ({
+  selectionId: 'amica', sourceType: 'unknown', metadataOrigin: 'sourceResult',
+  fieldProvenance: { title: 'musicCatalog', artist: 'musicCatalog' },
+  sourceArtist, sourceTitle: title, displayTitle: title, durationMs: 233_000, identityStatus: 'unverified',
+});
+
+it('accepts a source that repeats the co-credit the requested title already states', () => {
+  expect(bridgeSourceEvidence(duet, served('Amica (con Madame) (feat. Madame)'))).toEqual({
+    outcome: 'compatible', reason: 'text-and-duration-unverified',
+  });
+  // The same credit reached through a filename-derived label rather than catalog fields.
+  expect(bridgeSourceEvidence(duet, { ...served('Amica (con Madame) (feat. Madame)'),
+    metadataOrigin: 'filenameHeuristic', fieldProvenance: undefined }).outcome).toBe('compatible');
+  // An identity whose artist field already carries the guest is unaffected.
+  expect(bridgeSourceEvidence({ ...duet, artist: { ...duet.artist, name: 'Annalisa feat. Madame' } },
+    served('Amica (con Madame) (feat. Madame)')).outcome).toBe('compatible');
+});
+
+it.each([
+  ['a different guest', 'Amica (con Madame) (feat. Other)'],
+  ['the solo version', 'Amica'],
+  ['the live edition', 'Amica (con Madame) (feat. Madame) (Live)'],
+  ['a remix edition', 'Amica (con Madame) (feat. Madame) (Club Remix)'],
+] as const)('still refuses %s of a duet whose title states its own credit', (_kind, sourceTitle) => {
+  const evidence = bridgeSourceEvidence(duet, served(sourceTitle));
+  expect(evidence.outcome).toBe('incompatible');
+  expect(() => requireBridgeCompatibility(evidence, true)).toThrow('INCOMPATIBLE_SOURCE');
+});
+
+it('refuses the duet audio when the library asked for the solo recording', () => {
+  expect(bridgeSourceEvidence({ ...duet, title: 'Amica' }, served('Amica (con Madame) (feat. Madame)')))
+    .toEqual({ outcome: 'incompatible', reason: 'title-mismatch' });
+});
+
+// An accessory credit is only ever corroborated by the expected identity, and a
+// parenthetical that is not a credit is never read as one.
+const courmayeur = { ...song, title: 'Courmayeur', artist: { ...song.artist, name: 'Madame' }, durationSeconds: 210 } as Song;
+const accessory = (title: string): BridgeSelectedSource => ({ ...served(title, 'Madame'), sourceTitle: title, displayTitle: title, durationMs: 210_000 });
+
+it.each([
+  ['an uncorroborated guest', 'Courmayeur (feat. Guè)', 'artist-mismatch'],
+  ['a producer suffix', 'Courmayeur (prod. Marnix)', 'title-mismatch'],
+  ['another edition', 'Courmayeur (feat. Guè) (Live)', 'version-mismatch'],
+] as const)('rejects %s on a title that does not state it', (_kind, sourceTitle, reason) => {
+  expect(bridgeSourceEvidence(courmayeur, accessory(sourceTitle))).toEqual({ outcome: 'incompatible', reason });
+});
+
+it('accepts the accessory credit once the expected identity states it', () => {
+  expect(bridgeSourceEvidence({ ...courmayeur, artist: { ...courmayeur.artist, name: 'Madame feat. Guè' } },
+    accessory('Courmayeur (feat. Guè)')).outcome).toBe('compatible');
+  expect(bridgeSourceEvidence({ ...courmayeur, title: 'Courmayeur (con Guè)' },
+    accessory('Courmayeur (con Guè) (feat. Guè)')).outcome).toBe('compatible');
 });

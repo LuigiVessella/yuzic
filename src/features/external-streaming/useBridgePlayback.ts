@@ -21,6 +21,46 @@ import { prepareBridgeRecording } from './prepareBridgeRecording';
 import { requireBridgeCompatibility } from './bridgeSourceEvidence';
 
 const historyOnly = (): BridgeListenBrainzMode => 'disabled';
+const MAX_RECENT_REJECTIONS = 64;
+
+// Cooldown is per reason, keyed to the recording. A confirmed different
+// recording is locked out long enough that neither an explicit replay nor an
+// autoplay successor re-issues an identical Bridge request for it. "Nothing
+// matched" locks out for less: a later attempt is a legitimate new question.
+// Audio-unavailable, timeouts and transient upstream errors are never locked,
+// because the recording identity itself was never disproven.
+const COOLDOWN_MS = { incompatible: 120_000, unmatched: 45_000 } as const;
+type RejectionKind = keyof typeof COOLDOWN_MS;
+
+function rejectionKey(song: Song) {
+  const mbid = song.externalIds?.mbid?.trim().toLowerCase();
+  return mbid ? `recording:${mbid}` : song.localId;
+}
+
+// Reads the outcome the Bridge reported (code plus the optional H1 static
+// reasons) and decides which recording-level cooldown, if any, it earns.
+function rejectionKind(error: BridgeError): RejectionKind | null {
+  if (error.code === 'INCOMPATIBLE_SOURCE' || error.diagnostics?.rejectedReasons?.includes('INCOMPATIBLE_SOURCE')) return 'incompatible';
+  if (error.code === 'NO_MATCH') return 'unmatched';
+  return null;
+}
+
+function bridgePlaybackMessage(error: unknown, hasSession: boolean) {
+  if (error instanceof BridgeError) {
+    switch (error.code) {
+      case 'INCOMPATIBLE_SOURCE': return 'externalStreaming.incompatibleSource';
+      case 'NO_MATCH': return 'externalStreaming.noMatch';
+      case 'AUDIO_UNAVAILABLE': return 'externalStreaming.audioUnavailable';
+      case 'PREVIEW_UNAVAILABLE': return 'externalStreaming.previewUnavailable';
+      case 'UPSTREAM_AUTH_FAILED': return 'externalStreaming.sourceAuthenticationRequired';
+      case 'UNAVAILABLE':
+        if (!hasSession) return 'externalStreaming.fullTrackUnavailable';
+        break;
+    }
+    if (error.retryablePreparation || error.code === 'TIMEOUT') return 'externalStreaming.sourceTemporarilyUnavailable';
+  }
+  return 'externalStreaming.playFailed';
+}
 
 export function useBridgePlayback(
   activeServerId: string | null | undefined,
@@ -37,6 +77,7 @@ export function useBridgePlayback(
   const catalog = useCatalogStore();
   const [pending, setPending] = useState<{ key: string; title?: string; progress: number | null } | null>(null);
   const active = useRef<PlaybackIntent | null>(null);
+  const rejected = useRef(new Map<string, { until: number; kind: RejectionKind }>());
   // Send POSTs in order. An earlier request reaching the bridge late would
   // otherwise supersede the most recent selection server-side.
   const lastStart = useRef<Promise<unknown>>(Promise.resolve());
@@ -46,11 +87,24 @@ export function useBridgePlayback(
     return request;
   }, []);
 
+  const rememberRejection = useCallback((signature: string, kind: RejectionKind) => {
+    const recent = rejected.current;
+    recent.set(signature, { until: Date.now() + COOLDOWN_MS[kind], kind });
+    if (recent.size > MAX_RECENT_REJECTIONS) {
+      const oldest = recent.keys().next().value;
+      if (oldest !== undefined) recent.delete(oldest);
+    }
+  }, []);
+
   const cancel = useCallback(() => {
     if (active.current && !active.current.signal.aborted) session.invalidatePlaybackIntent();
   }, [session]);
 
   useLayoutEffect(() => () => { cancel(); }, [activeServerId, cancel, connection, sink.kind, isSwitching]);
+  useLayoutEffect(() => {
+    const recent = rejected.current;
+    return () => { recent.clear(); };
+  }, [activeServerId, connection]);
 
   const enabled = !!connection && sink.kind === 'local' && !isSwitching;
   const confirmAmbiguous = useCallback((signal: AbortSignal) => new Promise<boolean>(resolve => {
@@ -94,6 +148,7 @@ export function useBridgePlayback(
     signal.addEventListener('abort', clearPending, { once: true });
     let sessionId: string | undefined;
     let mediaId: LocalId | undefined;
+    let attemptSignature: string | undefined;
     let handedOff = false;
     let libraryStart = false;
     const isDownloaded = (song: Song) => !!resolveResource(song)?.filePath;
@@ -123,6 +178,18 @@ export function useBridgePlayback(
         song.contentKind === 'externalStream' || !song.title.trim() || !song.artist.name.trim()) {
         throw new BridgeError('UNAVAILABLE');
       }
+      const signature = rejectionKey(song);
+      attemptSignature = signature;
+      if (!replay) {
+        const prior = rejected.current.get(signature);
+        if (prior && Date.now() < prior.until) {
+          notify.error(prior.kind === 'incompatible'
+            ? t('externalStreaming.incompatibleSourceCooldown')
+            : t('externalStreaming.sourceTemporarilyUnavailable'));
+          return;
+        }
+        rejected.current.delete(signature);
+      }
       setPending({ key, title: song.title, progress: null });
       const listenMode: () => BridgeListenBrainzMode =
         replay ? () => readMode() === 'direct' ? 'direct' : 'disabled' : readMode;
@@ -133,6 +200,9 @@ export function useBridgePlayback(
       if (signal.aborted) return;
       const compatible = prepared.compatibility.outcome === 'compatible';
       if (prepared.compatibility.outcome === 'ambiguous' && (replay || !await confirmAmbiguous(signal) || signal.aborted)) return;
+      // An incompatible recording (client evidence) throws here; the cooldown is
+      // recorded once in the catch, by reason, so a ready-but-wrong source and a
+      // Bridge that exhausted its own candidates are handled the same way.
       requireBridgeCompatibility(prepared.compatibility, true);
       mediaId = prepared.resource.song.localId;
       const trace = autoplayTrace(replay ? 'bridge-repeat' : 'bridge-direct', prepared.occurrenceId);
@@ -144,11 +214,14 @@ export function useBridgePlayback(
       if (handedOff) reporter.commit(mediaId);
     } catch (error) {
       if (!signal.aborted) {
-        notify.error(libraryStart ? t('common.playbackError') : error instanceof BridgeError && error.code === 'INCOMPATIBLE_SOURCE'
-          ? t('externalStreaming.incompatibleSource') : error instanceof BridgeError && error.code === 'PREVIEW_UNAVAILABLE'
-          ? t('externalStreaming.previewUnavailable')
-          : t(error instanceof BridgeError && error.code === 'UNAVAILABLE' && !sessionId
-            ? 'externalStreaming.fullTrackUnavailable' : 'externalStreaming.playFailed'));
+        // A cancellation is not a rejection — never cooldown a recording because
+        // the user moved on. Only a genuine wrong-recording / no-match verdict from
+        // the Bridge (or our own source evidence) earns a recording-level lock.
+        if (!replay && attemptSignature && error instanceof BridgeError) {
+          const kind = rejectionKind(error);
+          if (kind) rememberRejection(attemptSignature, kind);
+        }
+        notify.error(libraryStart ? t('common.playbackError') : t(bridgePlaybackMessage(error, !!sessionId)));
       }
     } finally {
       if (!handedOff) {
@@ -158,7 +231,7 @@ export function useBridgePlayback(
       signal.removeEventListener('abort', clearPending);
       clearPending();
     }
-  }, [session, catalog, resolveResource, offline, enabled, connection, enqueue, playSong, playExternalResource, readMode, confirmAmbiguous, reporter, t]);
+  }, [session, catalog, resolveResource, offline, enabled, connection, enqueue, playSong, playExternalResource, readMode, confirmAmbiguous, reporter, rememberRejection, t]);
 
   return { pending, playRecording, cancel, prepareSuccessor, confirmAmbiguous, canPrepare: enabled && !offline };
 }

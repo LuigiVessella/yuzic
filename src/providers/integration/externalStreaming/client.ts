@@ -44,7 +44,45 @@ function fieldProvenance(value: unknown): BridgeFieldProvenance | undefined {
   }
 }
 
-type BridgeReadyAudio = {
+/** Static diagnostics the H1 bridge adds to a session. Every field is optional,
+ * so an older bridge — which reports none of them — parses to all-undefined and
+ * behaves exactly as before. None of them is required to drive the UI. Exposed
+ * on `BridgeError.diagnostics` and the resolved ready-audio, both by inference. */
+type BridgeAttemptDiagnostics = {
+  attemptCount?: number;
+  rejectedReasons?: string[];
+  fallbackLevel?: number;
+};
+
+/** Codes the H1 bridge reports in `rejectedReasons`. We keep only this closed,
+ * non-sensitive set; anything else is dropped so a future server string cannot
+ * leak through to logs or the UI verbatim. */
+const REJECTED_REASON_CODES = new Set([
+  'INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE', 'NO_MATCH', 'PREVIEW_UNAVAILABLE',
+  'PREPARATION_TIMEOUT', 'UPSTREAM_AUTH_FAILED', 'UPSTREAM_STREAM_FAILED', 'UPSTREAM_ERROR', 'START_FAILED',
+]);
+
+function safeCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function safeReasons(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((reason): reason is string => typeof reason === 'string' && REJECTED_REASON_CODES.has(reason));
+}
+
+function attemptDiagnostics(session: { attemptCount?: unknown; rejectedReasons?: unknown; fallbackLevel?: unknown }): BridgeAttemptDiagnostics {
+  const attemptCount = safeCount(session.attemptCount);
+  const rejectedReasons = safeReasons(session.rejectedReasons);
+  const fallbackLevel = safeCount(session.fallbackLevel);
+  return {
+    ...(attemptCount !== undefined ? { attemptCount } : {}),
+    ...(rejectedReasons && rejectedReasons.length ? { rejectedReasons } : {}),
+    ...(fallbackLevel !== undefined ? { fallbackLevel } : {}),
+  };
+}
+
+type BridgeReadyAudio = BridgeAttemptDiagnostics & {
   url: string;
   active: boolean;
   retiring?: boolean;
@@ -58,11 +96,11 @@ const HTTP_CODES = new Set([
 ]);
 const SESSION_FAILURE_CODES = new Set([
   'NO_MATCH', 'PREVIEW_UNAVAILABLE', 'START_FAILED', 'UPSTREAM_STREAM_FAILED', 'PREPARATION_TIMEOUT',
-  'UPSTREAM_AUTH_FAILED', 'UPSTREAM_ERROR',
+  'UPSTREAM_AUTH_FAILED', 'UPSTREAM_ERROR', 'INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE',
 ]);
 
 export class BridgeError extends Error {
-  constructor(readonly code: string, readonly status?: number) {
+  constructor(readonly code: string, readonly status?: number, readonly diagnostics?: BridgeAttemptDiagnostics) {
     super(code);
   }
 
@@ -246,10 +284,18 @@ export async function waitForBridgeAudio(
           } } : {}),
         identityStatus: 'unverified' as const,
       };
+      // `playedIdentity` stays null for unverified audio and `identityStatus` is
+      // always 'unverified': neither attests the recording MBID, so the resolved
+      // resource is never credited with one (see prepareBridgeRecording). We read
+      // the H1 diagnostic fields for interpretation only — their absence is fine.
       return { url: connection.url + data.audioPath, active: data.active === true,
+        ...attemptDiagnostics(data),
         ...(typeof data.retiring === 'boolean' ? { retiring: data.retiring } : {}), selectedSource };
     }
-    if (data.status === 'failed') throw new BridgeError(SESSION_FAILURE_CODES.has(data.errorCode) ? data.errorCode : 'UNAVAILABLE');
+    if (data.status === 'failed') {
+      const code = SESSION_FAILURE_CODES.has(data.errorCode) ? data.errorCode : 'UNAVAILABLE';
+      throw new BridgeError(code, undefined, attemptDiagnostics(data));
+    }
     if (data.status === 'cancelled') throw new BridgeError('CANCELLED');
     if (data.status !== 'preparing') throw new BridgeError('INVALID_RESPONSE');
     const progress = data.progress;

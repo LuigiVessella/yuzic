@@ -74,6 +74,22 @@ it('preserves the unavailable preview response without opening the audio path', 
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  ['UPSTREAM_AUTH_FAILED', false], ['UPSTREAM_STREAM_FAILED', false], ['UPSTREAM_ERROR', true],
+])('preserves terminal session status %s without polling again', async (code, retryablePreparation) => {
+  fetch.mockResolvedValueOnce(json({ status: 'failed', errorCode: code, message: 'Please sign in' }));
+  await expect(waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code, message: code, retryablePreparation });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['https://bridge.example:8447/v1/sessions/session-1']);
+});
+
+it('retries a transient status transport failure at most once', async () => {
+  fetch.mockRejectedValue(new TypeError('network'));
+  await expect(waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn()))
+    .rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('https://bridge.example:8447/v1/sessions/session-1'));
+});
+
 it('stops polling and reports preparation progress when a request is cancelled', async () => {
   fetch.mockResolvedValueOnce(json({ status: 'preparing', progress: 35 }));
   const controller = new AbortController();
@@ -128,3 +144,47 @@ it('preserves descriptive source-result fields and filters unknown field provena
   expect(selectedSource?.fieldProvenance).toEqual({ title: 'videoTitle', artist: 'channel', version: undefined });
   expect(selectedSource?.sourceVersion).toBeUndefined();
 });
+
+// TASK A1: the H1 bridge adds optional multi-candidate diagnostics to a session.
+// An older bridge that omits them must parse identically (back-compatibility),
+// and a newer one must surface only the static, non-sensitive reason codes.
+it('parses an H1 bridge response into ready-audio diagnostics', async () => {
+  fetch.mockResolvedValueOnce(json({ status: 'ready', audioPath: '/v1/sessions/session-1/audio',
+    selectedSource: { selectionId: 's1', sourceType: 'unknown', identityStatus: 'unverified' },
+    attemptCount: 3, rejectedReasons: ['INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE', 'free-form sensitive text'],
+    fallbackLevel: 2, requestedIdentity: { title: 'Song' }, playedIdentity: null }));
+  const ready = await waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn());
+  expect(ready).toMatchObject({ attemptCount: 3, fallbackLevel: 2, rejectedReasons: ['INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE'] });
+  // A non-null playedIdentity or requestedIdentity is never surfaced as attestation.
+  expect(ready).not.toHaveProperty('playedIdentity');
+  expect(ready).not.toHaveProperty('requestedIdentity');
+});
+
+it('leaves diagnostics absent for a pre-H1 bridge without them', async () => {
+  fetch.mockResolvedValueOnce(json({ status: 'ready', audioPath: '/v1/sessions/session-1/audio',
+    selectedSource: { selectionId: 's1', sourceType: 'unknown', identityStatus: 'unverified' } }));
+  const ready = await waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn());
+  expect(ready.url).toBe('https://bridge.example:8447/v1/sessions/session-1/audio');
+  expect(ready.active).toBe(false);
+  expect(ready.selectedSource?.selectionId).toBe('s1');
+  expect(ready).not.toHaveProperty('attemptCount');
+  expect(ready).not.toHaveProperty('fallbackLevel');
+  expect(ready).not.toHaveProperty('rejectedReasons');
+});
+
+it('ignores malformed diagnostic values from the bridge', async () => {
+  fetch.mockResolvedValueOnce(json({ status: 'ready', audioPath: '/v1/sessions/session-1/audio',
+    selectedSource: null, attemptCount: -5, fallbackLevel: 'two', rejectedReasons: 'INCOMPATIBLE_SOURCE' }));
+  const ready = await waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn());
+  expect(ready).not.toHaveProperty('attemptCount');
+  expect(ready).not.toHaveProperty('fallbackLevel');
+  expect(ready).not.toHaveProperty('rejectedReasons');
+});
+
+it.each(['INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE', 'NO_MATCH'])(
+  'preserves the H1 failure code %s with its static reasons', async code => {
+    fetch.mockResolvedValueOnce(json({ status: 'failed', errorCode: code, attemptCount: 3,
+      rejectedReasons: [code, 'leaked upstream detail'] }));
+    await expect(waitForBridgeAudio(connection, 'session-1', new AbortController().signal, jest.fn()))
+      .rejects.toMatchObject({ code, diagnostics: { attemptCount: 3, rejectedReasons: [code] } });
+  });

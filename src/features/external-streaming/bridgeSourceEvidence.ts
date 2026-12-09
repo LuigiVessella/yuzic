@@ -1,7 +1,7 @@
 import { songIdentity } from '@/domain/identity/musicIdentity';
 import type { Song } from '@/domain/entities/Song';
 import { BridgeError, type BridgeFieldProvenance, type BridgeSelectedSource } from '@/providers/integration/externalStreaming/client';
-import { audioCredit, audioTitle, normalizedAudioText, pairedArtist, withAudioFeature } from './audioSourceMetadata';
+import { audioCredit, audioTitle, normalizedAudioText, pairedArtist, statedTitleCredit, withAudioFeature } from './audioSourceMetadata';
 
 function isMusicCredit(origin: BridgeFieldProvenance | undefined, selected: BridgeSelectedSource) {
   if (!origin) return selected.metadataOrigin === 'filenameHeuristic';
@@ -17,6 +17,15 @@ export function bridgeSourceEvidence(song: Song, selected: BridgeSelectedSource 
   const expected = songIdentity(song);
   const track = audioTitle(expected.title);
   const artist = withAudioFeature(expected.artist ?? '', track.featuring);
+  // A catalogue title can state its own co-credit in a wording the title parser
+  // keeps inside the title — `Amica (con Madame)` — while another catalogue
+  // files the same recording as `Amica (con Madame) (feat. Madame)`. The source
+  // then repeats the expected credit rather than contradicting it, so both
+  // spellings of the credit are the identity. A title suffix that is not a
+  // credit (`(Part II)`, `(Due vite)`) leaves the expected credit unchanged.
+  const stated = statedTitleCredit(track.literalSuffix);
+  const credits = stated ? [artist, withAudioFeature(artist, stated)] : [artist];
+
   if (!artist) return ambiguous('missing-expected-artist');
   if (!track.title) return ambiguous('missing-expected-title');
   if (expected.durationSeconds && selected.durationMs &&
@@ -55,11 +64,11 @@ export function bridgeSourceEvidence(song: Song, selected: BridgeSelectedSource 
   const credit = isMusicCredit(origin?.artist, selected) ? withAudioFeature(suppliedArtist, featuring) : '';
   const textCredit = withAudioFeature(paired, featuring);
   if (credit && textCredit && credit !== textCredit) return incompatible('artist-credit-conflict');
-  if ((credit || textCredit) && (credit || textCredit) !== artist) return incompatible('artist-mismatch');
+  if ((credit || textCredit) && !credits.includes(credit || textCredit)) return incompatible('artist-mismatch');
   const labelCredit = withAudioFeature(pairedLabel || '', featuring);
-  if (labelCredit && labelCredit !== artist) return incompatible('artist-credit-conflict');
+  if (labelCredit && !credits.includes(labelCredit)) return incompatible('artist-credit-conflict');
   if (label?.version && label.version !== track.version) return incompatible('version-conflict');
-  if (featuring && !artist.endsWith(` & ${audioCredit(featuring)}`)) return incompatible('artist-mismatch');
+  if (featuring && !credits.some(credited => credited.endsWith(` & ${audioCredit(featuring)}`))) return incompatible('artist-mismatch');
 
   // A channel contributes only when it names the whole credit.
   const channel = origin?.artist === 'channel' ||
