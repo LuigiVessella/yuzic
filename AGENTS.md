@@ -2,9 +2,12 @@
 
 ## Operational checkout
 
-Use `C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`, as the
-single operational checkout. The former 6C worktree paths in phase reports
-are historical; see [operational consolidation](docs/phases/Yuzic-Single-Worktree-Test-APK-20261204.md).
+Use `C:/Users/vesse/Progetti/yuzic` as the single operational checkout. Work
+on `develop`; the closed `feature/6c-studio-ui` branch was consolidated there
+on 2026-12-09 and each new increment branches from `develop` and merges back
+the same way. The former 6C worktree paths in phase reports
+are historical; see [operational consolidation](docs/phases/Yuzic-Single-Worktree-Test-APK-20261204.md)
+and the [6C.3 closure report](docs/phases/Yuzic-6C.3-Closure-20261209.md).
 Use the existing Test identity and the current APK pointer described in
 [build rules](docs/fork-releases.md); historical artifacts remain preserved.
 
@@ -62,6 +65,10 @@ precedence over the inherited upstream release reference for this fork.
 - CI runs on `develop`, legacy upstream `dev`, and `master`. Preserve lint,
   typed routes, TypeScript, Jest and architecture gates.
 - Keep `patch-package` in production dependencies and verify release patches.
+  On Windows `tools/verify-patches.sh` needs coreutils on `PATH`: without
+  `dirname` it prints "No patches/ directory — nothing to verify" and **exits
+  0**, the same silent no-op that cost three upstream releases. Prefer
+  `npx patch-package --error-on-fail` plus `git apply --reverse --check`.
   Standalone APKs must exclude expo-dev-client / expo-dev-launcher. Prefer
   `npm install --include=dev` and `npm prune --omit=dev --ignore-scripts` for
   local checks, preserving expensive native build caches; CI uses npm ci.

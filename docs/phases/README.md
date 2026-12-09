@@ -1,5 +1,9 @@
 # Report delle milestone
 
+- [Chiusura 6C.3 · feed Home e Bridge](Yuzic-6C.3-Closure-20261209.md):
+  incremento commitato e consolidato su `develop` il 2026-12-09 con **PARTIAL**;
+  gate JS, artefatto `A2-test-r1` installato e collaudi device ancora aperti.
+
 - [Checkout unico e APK Test integrata](Yuzic-Single-Worktree-Test-APK-20261204.md):
   stato operativo corrente, preservazione 6C.2A e gate Samsung.
 
@@ -9,7 +13,7 @@
 - [6B Native Autonomous Playback](Yuzic-6B-Native-Playback-Report.md): chiusa
   per lo scope attuale con limiti noti; tre incrementi e Repeat One/All r2.
 
-Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. Le decisioni nei report sono storiche e non vengono riscritte.
+Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. La 6C è in sviluppo: l'incremento 6C.3/6C.3.1 è **chiuso amministrativamente e PARTIAL funzionalmente** nel report sopra, non dichiara conclusa la fase. Le decisioni nei report sono storiche e non vengono riscritte.
 
 Le copie indicizzate hanno link relativi riallineati; gli originali locali restano in `build/` per manifest, procedure e pacchetti storici. Log, screenshot, APK e ZIP non entrano in questa directory né nei commit documentali.
 

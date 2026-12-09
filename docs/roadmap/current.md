@@ -1,4 +1,4 @@
-# Roadmap corrente — 4 dicembre 2026
+# Roadmap corrente — 9 dicembre 2026
 
 Fonte corrente per sequenza, gate e decisioni. Gli snapshot precedenti sono
 nell'[archivio](../archive/README.md) e mantengono i risultati osservati allora.
@@ -10,10 +10,26 @@ prova mancante sul binario specifico.
 | 6A.6.1 Artwork Reliability | **PASS** | Chiusura acquisita dal proprietario; [Closure finale](../phases/Yuzic-6A.6.1-Closure-Final-Report.md). I precedenti PARTIAL rimangono storici. |
 | 6A.7 Final Playback Stabilization | **Sorgenti validati; gate finale r4 da verificare** | [Fixture e patch client](../phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md). r4 disponibile, hash e firma verificabili; la sola build riuscita non costituisce PASS Android finale. |
 | 6B Native Autonomous Playback | **Chiusa per lo scope attuale, con limitazioni note** | [Tre incrementi e r2](../phases/Yuzic-6B-Native-Playback-Report.md): build/install Android PASS, Repeat One/All PASS manuale del proprietario. Next esterno, glitch nero, suspend/recovery estesi, iOS e DHU non certificati da questa chiusura. |
-| 6C Studio UI 2.0 | **In sviluppo: 6C.1 Home/Settings e 6C.2A Search/Library integrate** | Checkout operativo unico `C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`; [consolidamento, gate e APK Test corrente](../phases/Yuzic-Single-Worktree-Test-APK-20261204.md). 6B già riconciliata PASS; 6C.2B Artist/Album e verifica visiva reale restano pendenti. |
+| 6C Studio UI 2.0 | **In sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrati; incremento consolidato su develop** | [Chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md) — **PARTIAL**: gate JS verdi e APK `A2-test-r1` installato sul Samsung, ma il collaudo device del nuovo feed e dei casi Bridge non è eseguito. Checkout operativo unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal 2026-12-09; [consolidamento, gate e APK Test](../phases/Yuzic-Single-Worktree-Test-APK-20261204.md). 6B già riconciliata PASS; 6C.2B Artist/Album e verifica visiva reale restano pendenti. |
 | Android Auto | **Infrastruttura presente; collaudo DHU pendente** | Nessuna deduzione di compatibilità dalla sola presenza del servizio. [Studio tecnico storico](../design/CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md). |
-| Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 integrata, ulteriori redesign richiedono un mandato circoscritto. |
-| Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. |
+| Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 e 6C.3 integrate, ulteriori redesign richiedono un mandato circoscritto. |
+| Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. Le dipendenze della futura wish list unificata dal feed di contesto sono nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md). |
+
+## Chiusura dell'incremento 6C.3 — 9 dicembre 2026
+
+`feature/6c-studio-ui` è stato chiuso e consolidato su `develop` con
+fast-forward: nessun push, nessun merge su `master`, nessun tag. Quattro commit
+nell'ordine — feed Home allocato con scoperta contestuale (6C.3/6C.3.1),
+diagnostica Bridge H1 e confronto del credito dichiarato dal titolo (TASK
+A1/A2), documentazione dei contratti, `-OutputDirectory` nel builder Test — più
+il commit di chiusura documentale. Esito **PARTIAL**: verdi TypeScript, Expo
+lint, Jest (460 suite, 3.951 test), architecture 8/8, integrità delle patch e
+preflight APK; restano aperti il collaudo device del nuovo feed, i casi `Amica`
+e `Instant Crush` sull'APK `A2-test-r1`, il Mi MIX 2S fermo a `6C.3.1-test-r1`
+e i gate DHU/iOS. Dettaglio ed evidenze in
+[Yuzic-6C.3-Closure-20261209.md](../phases/Yuzic-6C.3-Closure-20261209.md).
+Prossimo branch proposto: `feature/6c.2b-details-visual` dalla baseline
+`develop`, per il dettaglio Artist/Album e la verifica visiva reale.
 
 ## Ingresso in 6B — baseline storica del 2 dicembre
 
@@ -39,11 +55,20 @@ documenti inventariati. Il verbale verrà fornito separatamente; il codice
 
 ## Versioning
 
-La versione corrente rimane `2.19.1-lv.1`. `2.20.0-lv.1` è una possibile
+La versione corrente rimane `2.19.1-lv.1`, codice Android 59, con base upstream
+`2.18.0` (`cf891505`). `2.20.0-lv.1` è una possibile
 versione futura, non adottata: un nuovo branch non richiede un bump.
 Preparare un'eventuale release con il [tooling del fork](../fork-releases.md),
 aggiornando insieme package, lockfile, codice Android e note. Nessun cambio
 di identità o certificato; nessun tag o rilascio durante il consolidamento.
+
+Alla chiusura del 9 dicembre l'assessment non ha prodotto alcuna azione: nessun
+bump e nessun tag, perché `2.19.1-lv.1`/59 è già la copia firmata installata e
+verificata, e un tag `*-lv.*` attivo innescherebbe `fork-apk-release.yml` — che
+costruisce un artefatto e poi fallisce il controllo di ascendanza da `origin/master`,
+non pubblicando nulla ma producendo un rilascio mezzo creato. Nessuno dei tre
+scenario (solo consolidamento, tag checkpoint, nuova release) richiedeva il
+terzo: i commit sono raggiungibili da `develop` e la storia è lineare.
 
 ## Decisioni aperte
 

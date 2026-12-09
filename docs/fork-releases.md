@@ -7,8 +7,11 @@ Queste istruzioni riguardano `LuigiVessella/yuzic`. La distribuzione originale
 ## Checkout operativo e APK Test corrente
 
 Dal consolidamento del 4 dicembre 2026 si lavora solo in
-`C:/Users/vesse/Progetti/yuzic`, branch `feature/6c-studio-ui`.
-`build/current-test-apk.json` identifica la fase e l'unico artefatto corrente
+`C:/Users/vesse/Progetti/yuzic`. Il branch `feature/6c-studio-ui`, attivo dal
+consolidamento fino al 9 dicembre, è stato chiuso e consolidato su `develop`
+con fast-forward ([report](phases/Yuzic-6C.3-Closure-20261209.md)); il lavoro
+quotidiano riparte da `develop` e ogni nuovo incremento apre un branch figlio da
+lì. `build/current-test-apk.json` identifica la fase e l'unico artefatto corrente
 del package `com.arinora.rawarr.test` con percorso, metadati e SHA-256 dopo la
 verifica. APK e manifest storici restano disponibili. Il Samsung SM-S9420 era
 il target della r1. Per la r2 Collaborative Discovery i target autorizzati
