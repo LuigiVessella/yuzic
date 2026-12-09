@@ -1,6 +1,6 @@
 import type { Song } from '@/domain/entities/Song';
 import { musicMatch, songIdentity } from '@/domain/identity/musicIdentity';
-import { normalizeName } from '@/domain/identity/matching';
+import { leadArtistName, normalizeName } from '@/domain/identity/matching';
 import type { RecommendationCandidate } from '@/domain/playback/RecommendationCandidate';
 import { entityKey, relatedKey } from '@/features/listening/listenerKey';
 import type { ListenerModel } from '@/features/listening/listenerModel';
@@ -31,11 +31,17 @@ type Policy = {
   model?: ListenerModel;
   exclude?: readonly Song[];
   limit: number;
+  diversify?: boolean;
+  artistLimit?: number;
+  contextual?: { artistKeyOf: (song: Song) => string | undefined; noveltyOf?: (song: Song) => number };
 };
 
 /** Reciprocal rank fusion with a bounded vote per independent signal. */
-export function rankRecommendations(entries: RecommendationEntry[], { model, exclude = [], limit }: Policy) {
-  if (limit <= 0) return { songs: [], duplicates: 0 };
+export function rankRecommendations(entries: RecommendationEntry[], {
+  model, exclude = [], limit, diversify = false, artistLimit = 2, contextual,
+}: Policy) {
+  const sourcesBySong = new Map<Song['localId'], ReadonlySet<string>>();
+  if (limit <= 0) return { songs: [], duplicates: 0, sourcesBySong };
   const blocked = exclude.map(songIdentity);
   let duplicates = 0;
   const groups: { representative: RecommendationEntry; identities: ReturnType<typeof songIdentity>[]; votes: Map<string, number> }[] = [];
@@ -56,24 +62,39 @@ export function rankRecommendations(entries: RecommendationEntry[], { model, exc
   }
 
   const ranked = groups.map(group => {
-    const { song } = group.representative;
+    const { song, candidate } = group.representative;
     const votes = [...group.votes.values()].sort((a, b) => b - a);
-    const key = relatedKey(song, song.artist.nativeId);
+    const key = contextual?.artistKeyOf(song) ?? relatedKey(song, song.artist.nativeId);
     const affinity = model?.informed && key ? Math.min(1, model.affinityOf(key, 'artist')) : 0;
-    const rejection = model?.informed && song.provenance.origin === 'server' ? model.rejectionOf(entityKey(song)) : 0;
+    const rejection = model?.informed && (contextual || song.provenance.origin === 'server') ? model.rejectionOf(entityKey(song)) : 0;
     const evidence = song.externalIds.mbid ? 0.05 : 0;
-    return { song, score: votes[0] + 0.15 * (votes[1] ?? 0) + 0.18 * affinity - 0.16 * rejection + evidence };
-  }).sort((a, b) => b.score - a.score);
+    const artistId = candidate.artistMbids?.[0] ?? song.artist.externalIds?.mbid;
+    const artist = contextual ? artistId?.toLowerCase() || normalizeName(leadArtistName(song.artist.name))
+      : normalizeName(song.artist.name);
+    const title = normalizeName(song.album.title ?? '');
+    const release = song.album.externalIds?.mbid;
+    return {
+      song, artist, sources: group.votes.keys(), rejected: Boolean(contextual && rejection >= 0.75),
+      album: release ? `mbid:${release.toLowerCase()}` : title ? `${artist}\u0000${title}` : '',
+      score: votes[0] + 0.15 * (votes[1] ?? 0) + 0.18 * affinity - 0.16 * rejection + evidence
+        + (contextual?.noveltyOf?.(song) ?? 0),
+    };
+  }).filter(item => !item.rejected).sort((a, b) => b.score - a.score);
 
   const fromArtist = new Map<string, number>();
+  const fromAlbum = new Map<string, number>();
   const results: Song[] = [];
-  for (const { song } of ranked) {
-    const artist = normalizeName(song.artist.name);
-    const already = fromArtist.get(artist) ?? 0;
-    if (already >= 2) continue;
-    fromArtist.set(artist, already + 1);
+  const adjustedScore = ({ score, artist, album }: typeof ranked[number]) =>
+    score / (1 + 0.15 * (fromArtist.get(artist) ?? 0) + 0.30 * (fromAlbum.get(album) ?? 0));
+  while (ranked.length && results.length < limit) {
+    const { song, artist, album, sources } = ranked.shift()!;
+    const artistCount = fromArtist.get(artist) ?? 0;
+    if (artistCount >= artistLimit) continue;
     results.push(song);
-    if (results.length >= limit) break;
+    sourcesBySong.set(song.localId, new Set(sources));
+    fromArtist.set(artist, artistCount + 1);
+    if (album) fromAlbum.set(album, (fromAlbum.get(album) ?? 0) + 1);
+    if (diversify) ranked.sort((a, b) => adjustedScore(b) - adjustedScore(a) || b.score - a.score);
   }
-  return { songs: results, duplicates };
+  return { songs: results, duplicates, sourcesBySong };
 }

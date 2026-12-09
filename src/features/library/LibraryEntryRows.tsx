@@ -24,14 +24,13 @@ import { useApi } from '@/providers/registry/useApi'
 import { useServerSurface } from './useServerSurface'
 import { useTheme } from '@/features/theme/useTheme'
 import { useListDensity } from '@/features/theme/useListDensity'
+import { useRadius } from '@/features/theme/useRadius'
+import { useWindowLayout } from '@/features/layout/useWindowLayout'
 import { spacing, typography } from '@/constants/design'
 import CoverMosaic from './CoverMosaic'
 import { useLibrarySummary, type LibraryEntryKey } from './useLibrarySummary'
 import type { LibraryCollectionType } from './librarySort'
 import Touchable from '@/components/Touchable'
-
-/** Big enough for four covers to still be covers, and the row's height with it. */
-const MOSAIC_SIZE = 56
 
 type Entry = {
   key: LibraryEntryKey
@@ -74,6 +73,8 @@ const LibraryEntryRows: React.FC = () => {
   // The library's own density step, the same one LibraryItem uses. Without it
   // half the rows on this screen moved with the setting and half held still.
   const density = useListDensity()
+  const rad = useRadius()
+  const { width } = useWindowLayout()
   const summary = useLibrarySummary()
   const api = useApi()
   const podcastsOffered = useServerSurface('podcasts')
@@ -181,6 +182,14 @@ const LibraryEntryRows: React.FC = () => {
     },
   ]
 
+  // Collection is what the library *is*: a shelf of record sleeves, one card
+  // per kind, artwork forward. Browse cuts across those kinds and stays a
+  // compact index of rows — two different shapes for two different kinds of
+  // thing, instead of one uniform menu.
+  const columns = width >= 700 ? 3 : 2
+  const cardWidth = (width - spacing.page * 2 - spacing.sm * (columns - 1)) / columns
+  const artSize = cardWidth - spacing.sm * 2
+
   return (
     <View>
       {sections.map(section => (
@@ -189,56 +198,73 @@ const LibraryEntryRows: React.FC = () => {
             {t(section.labelKey)}
           </Text>
 
-          {section.entries.map((entry, index) => {
-            const { count, covers } = summary[entry.key]
-            return (
-              <Touchable
-                key={entry.key}
-                testID={`library-entry-${entry.key}`}
-                accessibilityRole="button"
-                accessibilityLabel={t(entry.labelKey)}
-                style={styles.row}
-                onPress={entry.onPress}
-              >
-                <CoverMosaic covers={covers} fallback={entry.icon} size={MOSAIC_SIZE} />
-                {/* The rule starts at the label and stops at the last row of
-                    the group, so the art reads as a column rather than a stack
-                    of boxed cells. */}
-                <View
-                  style={[
-                    styles.body,
-                    {
-                      paddingVertical: density.libraryRowPadding,
-                      // Keep the documented floor relative to the padding, or
-                      // a one-line row and a two-line row stop matching again.
-                      minHeight: MOSAIC_SIZE + density.libraryRowPadding * 2,
-                    },
-                    index < section.entries.length - 1 && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: colors.border,
-                    },
-                  ]}
-                >
-                  <View style={styles.labels}>
-                    <Text style={[styles.label, { color: colors.secondary }]} numberOfLines={1}>
+          {section.key === 'collection' ? (
+            <View style={styles.grid}>
+              {section.entries.map(entry => {
+                const { count, covers } = summary[entry.key]
+                return (
+                  <Touchable
+                    key={entry.key}
+                    testID={`library-entry-${entry.key}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t(entry.labelKey)}
+                    style={[styles.card, { width: cardWidth, backgroundColor: colors.card, borderRadius: rad.card }]}
+                    onPress={entry.onPress}
+                  >
+                    <CoverMosaic covers={covers} fallback={entry.icon} size={artSize} />
+                    <Text style={[styles.cardLabel, { color: colors.secondary }]} numberOfLines={1}>
                       {t(entry.labelKey)}
                     </Text>
-                    {/* Zero is a count, not the absence of one. "0 items"
-                        under Downloaded says the feature exists and you have
-                        none of it; the row going silent said nothing, and read
-                        the same as Radio — which genuinely has no count,
-                        because fetching one costs a request. */}
                     {count !== undefined && (
                       <Text style={[styles.count, { color: colors.subtext }]} numberOfLines={1}>
                         {t(COUNT_KEY[entry.key], { count })}
                       </Text>
                     )}
+                  </Touchable>
+                )
+              })}
+            </View>
+          ) : (
+            section.entries.map((entry, index) => {
+              const { count } = summary[entry.key]
+              return (
+                <Touchable
+                  key={entry.key}
+                  testID={`library-entry-${entry.key}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={t(entry.labelKey)}
+                  style={styles.row}
+                  onPress={entry.onPress}
+                >
+                  <View style={[styles.rowIcon, { backgroundColor: colors.muted, borderRadius: rad.md }]}>
+                    {entry.icon}
                   </View>
-                  <ChevronRight size={icons.row} color={colors.subtext} />
-                </View>
-              </Touchable>
-            )
-          })}
+                  <View
+                    style={[
+                      styles.body,
+                      { paddingVertical: density.libraryRowPadding },
+                      index < section.entries.length - 1 && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View style={styles.labels}>
+                      <Text style={[styles.label, { color: colors.secondary }]} numberOfLines={1}>
+                        {t(entry.labelKey)}
+                      </Text>
+                      {count !== undefined && (
+                        <Text style={[styles.count, { color: colors.subtext }]} numberOfLines={1}>
+                          {t(COUNT_KEY[entry.key], { count })}
+                        </Text>
+                      )}
+                    </View>
+                    <ChevronRight size={icons.row} color={colors.subtext} />
+                  </View>
+                </Touchable>
+              )
+            })
+          )}
         </View>
       ))}
     </View>
@@ -294,4 +320,13 @@ const styles = StyleSheet.create({
   labels: { flexShrink: 1, minWidth: 0, gap: spacing.xxs },
   count: { ...typography.caption },
   label: { ...typography.rowTitle, fontWeight: '500' },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.page,
+  },
+  card: { padding: spacing.sm, gap: spacing.xxs },
+  cardLabel: { ...typography.rowTitle, fontWeight: '600', marginTop: spacing.xs },
+  rowIcon: { padding: spacing.sm, alignItems: 'center', justifyContent: 'center' },
 })

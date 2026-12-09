@@ -13,13 +13,11 @@ import { ShelfCarousel } from './ShelfCarousel'
 import OptionsTile from './OptionsTile'
 import type { Artist } from '@/domain/entities/Artist'
 
-type Props = { refreshKey?: number }
-
-export default function TopArtistsSection({ refreshKey = 0 }: Props) {
-  const { t } = useTranslation()
+const EMPTY: Artist[] = []
+export function useHomeChartArtists(refreshKey: number, enabled: boolean) {
   const dayKey = getDayKey()
-  const isEnabled = useSourceUse(CATALOGUE_HOME_USE)
-  const { navigateToArtist } = useMatchedNavigation()
+  const allowed = useSourceUse(CATALOGUE_HOME_USE)
+  const isEnabled = allowed && enabled
 
 
   const query = useQuery<Artist[]>({
@@ -30,7 +28,12 @@ export default function TopArtistsSection({ refreshKey = 0 }: Props) {
     networkMode: 'online',
   })
 
-  const data = useMemo(() => query.data ?? [], [query.data])
+  return { data: isEnabled ? query.data ?? EMPTY : EMPTY, isLoading: isEnabled && query.isLoading, isError: query.isError }
+}
+
+export default function TopArtistsSection({ data, isLoading, isError }: ReturnType<typeof useHomeChartArtists>) {
+  const { t } = useTranslation()
+  const { navigateToArtist } = useMatchedNavigation()
   const coversToPrefetch = useMemo(() => data.map(a => a.cover), [data])
   usePrefetchCovers(coversToPrefetch, 'grid')
 
@@ -52,13 +55,12 @@ export default function TopArtistsSection({ refreshKey = 0 }: Props) {
   return (
     <ShelfCarousel
       title={t('explore.sections.topArtists')}
-      isLoading={query.isLoading}
-      isError={query.isError}
+      isLoading={isLoading}
+      isError={isError}
       data={data}
       keyExtractor={item => item.localId}
       renderItem={renderArtist}
       skeletonVariant="artist"
-      emptyMessage={t('explore.empty.topArtists')}
     />
   )
 }

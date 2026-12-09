@@ -28,6 +28,13 @@ export interface SearchResult {
 export const resultKey = (result: SearchResult) =>
   result.rowKey ?? `${result.source}:${result.externalSource ?? ''}:${result.type}:${result.id}`;
 
+function usableCredit(result: SearchResult): string | undefined {
+  const credit = result.artistName ?? (result.type === 'song' ? result.song?.artist.name : undefined) ??
+    (result.type === 'song' || result.type === 'album' ? result.subtext : '');
+  const normalized = searchText(credit);
+  return normalized && normalized !== 'unknown artist' ? credit : undefined;
+}
+
 function identity(result: SearchResult): MusicIdentity {
   return {
     key: resultKey(result),
@@ -35,7 +42,7 @@ function identity(result: SearchResult): MusicIdentity {
     origin: result.externalSource ?? result.source,
     ids: result.externalIds,
     title: result.title,
-    artist: result.artistName ?? (result.type === 'song' ? result.song?.artist.name ?? result.subtext : undefined),
+    artist: usableCredit(result),
     album: result.albumTitle ?? result.song?.album.title,
     durationSeconds: result.durationSeconds,
     releaseType: result.releaseType,
@@ -47,14 +54,15 @@ function merge(primary: SearchResult, extra: SearchResult, identities: MusicIden
     (extra.isDownloaded && !primary.isDownloaded);
   const preferred = useExtra ? extra : primary;
   const other = useExtra ? primary : extra;
+  const recoveredCredit = usableCredit(preferred) ? undefined : usableCredit(other);
   return {
     ...preferred,
     rowKey: resultKey(primary),
     identities,
-    artistName: preferred.artistName || other.artistName,
+    artistName: recoveredCredit ?? (preferred.artistName || other.artistName),
     albumTitle: preferred.albumTitle || other.albumTitle,
     durationSeconds: preferred.durationSeconds || other.durationSeconds,
-    subtext: preferred.subtext || other.subtext,
+    subtext: recoveredCredit ?? (preferred.subtext || other.subtext),
     cover: preferred.cover.kind === 'none' ? other.cover : preferred.cover,
     externalIds: { ...other.externalIds, ...preferred.externalIds },
   };
@@ -100,6 +108,7 @@ const typeRank = { song: 0, album: 1, artist: 2, playlist: 3 };
 export function compareResults(a: SearchResult, b: SearchResult, query: string): number {
   return relevance(b, query) - relevance(a, query) ||
     typeRank[a.type] - typeRank[b.type] ||
+    Number(Boolean(usableCredit(b))) - Number(Boolean(usableCredit(a))) ||
     Number(a.source !== 'local') - Number(b.source !== 'local') ||
     Number(b.isDownloaded) - Number(a.isDownloaded) ||
     a.title.localeCompare(b.title) || resultKey(a).localeCompare(resultKey(b));

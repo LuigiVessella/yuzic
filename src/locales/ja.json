@@ -2,7 +2,9 @@
   "settings": {
     "title": "設定",
     "sections": {
-      "normal": "標準",
+      "normal": "リスニングと発見",
+      "accountsAndSources": "アカウントと情報源",
+      "privacyPermissions": "プライバシーと権限",
       "advanced": "詳細",
       "developerDiagnostics": "開発者診断",
       "general": "一般",
@@ -449,8 +451,10 @@
       "connectionFailed": "接続に失敗しました。",
       "connectFailed": "ListenBrainz に接続できませんでした。",
       "disconnected": "ListenBrainz から切断しました。",
-      "metadataLookup": "識別情報の解決",
-      "metadataLookupDescription": "設定済みアカウントを使って ListenBrainz で録音とアーティストの ID を解決します。スクロブリングは有効になりません。",
+      "metadataLookup": "楽曲識別のために情報を共有",
+      "collaborative": "パーソナル協調フィルタリング",
+      "collaborativeDescription": "ListenBrainz のユーザー名を使い、好みに合ったおすすめと録音 ID の情報を取得します。",
+      "metadataLookupDescription": "必要な ID を確認できない場合、アカウントのトークンを使って曲名、アーティスト名、アルバム名を ListenBrainz に送信します。",
       "credentialsTitle": "認証情報",
       "credentialsHelper": "listenbrainz.org/profileのユーザー名とトークン。",
       "scrobble": "スクロブル",
@@ -1044,10 +1048,15 @@
     "preparing": "SoulSync で {{title}} を準備中",
     "previewUnavailable": "SoulSync で試聴版しか見つかりませんでした。",
     "playFailed": "SoulSync でこの曲を再生できません。",
+    "sourceAuthenticationRequired": "音源の利用には認証が必要です。",
+    "sourceTemporarilyUnavailable": "音源は一時的に利用できません。しばらくしてからお試しください。",
     "uncertainSource": "録音を確認できませんでした",
     "uncertainSourceBody": "SoulSync で音源が見つかりましたが、指定した曲と一致するか確認できませんでした。履歴に残さず再生できます。",
     "playAnyway": "そのまま再生",
-    "incompatibleSource": "SoulSync が別の録音を返しました。"
+    "incompatibleSource": "SoulSync が別の録音を返しました。",
+    "incompatibleSourceCooldown": "SoulSync が別の録音を返しました。2分後に再試行してください。",
+    "noMatch": "SoulSync は一致する録音を見つけられませんでした。",
+    "audioUnavailable": "SoulSync はこの録音の再生可能な音声を取得できませんでした。"
   },
   "search": {
     "title": "検索",
@@ -1119,6 +1128,28 @@
     "enrichedArtworkSource": "{{source}}より"
   },
   "explore": {
+    "mood": {
+      "all": "すべて",
+      "energy": "エネルギー",
+      "relax": "リラックス",
+      "focus": "集中",
+      "discovery": "発見",
+      "offline": "このセレクションを見るにはインターネットに接続してください。",
+      "noSources": "このセレクションを見るには外部のディスカバリーソースを有効にしてください。",
+      "empty": "このセレクションに一致する曲がありません。",
+      "failed": "外部のディスカバリーは一時的に利用できません。",
+      "partial": "一部のディスカバリーソースは一時的に利用できません。",
+      "retryLater": "しばらくしてから再試行してください",
+      "loading": "外部のおすすめを読み込み中",
+      "tagSource": "ListenBrainz のタグ",
+      "indexSource": "MusicBrainz のタグ",
+      "verifyAudio": "タップ時に音源を確認",
+      "noBridge": "外部再生は利用できません"
+    },
+    "mix": {
+      "play": "ミックスを再生",
+      "libraryHint": "再生ボタンはライブラリ内の曲を再生します。外部の曲はタップしてください。"
+    },
     "sections": {
       "quickPicks": "クイックピック",
       "recentlyPlayed": "最近再生",
@@ -1134,6 +1165,7 @@
       "topArtists": "人気アーティスト",
       "recommendedForYou": "あなたへのおすすめ",
       "libraryPicks": "ライブラリからの選曲",
+      "collaborativeAttribution": "ListenBrainz からのおすすめ",
       "createdForYou": "あなたのためのミックス",
       "discoverMusic": "新しい音楽を探す",
       "fromYourLibrary": "ライブラリから",
@@ -1142,13 +1174,16 @@
       "serverNowPlaying": "サーバーで再生中",
       "lbSimilarForYou": "{{artist}} が好きなあなたへ",
       "localMix": "あなたのミックス",
+      "localMixLibraryActions": "再生とシャッフルはライブラリ内の曲が対象です。外部の曲はタップして再生できます。",
       "lbCreatedFor": {
         "dailyJams": "デイリージャム",
         "weeklyJams": "ウィークリージャム",
         "weeklyExploration": "ウィークリーエクスプロレーション"
       },
       "continuePlaying": "続きから",
-      "setAside": "しばらく聴いていない"
+      "setAside": "もう一度聴く",
+      "showMore": "もっと見る",
+      "showFewer": "表示を減らす"
     },
     "empty": {
       "recentlyAdded": "ライブラリにアルバムがありません",

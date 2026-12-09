@@ -31,10 +31,10 @@ export function useExternalSearch(
   const runExternal = useCallback(async (request: ExternalSearch, ids: string[]) => {
     const cacheKey = (id: string) => JSON.stringify([id, request.query.trim().toLowerCase(), request.entityTypes]);
     const settled = new Set<string>();
-    const complete = (id: string, results: SearchResult[] | null) => {
+    const complete = (id: string, results: SearchResult[] | null, incomplete = false) => {
       settled.add(id);
       if (externalSearch.current !== request || request.controller.signal.aborted) return;
-      request.statuses[id] = results ? 'ready' : 'failed';
+      request.statuses[id] = results && !incomplete ? 'ready' : 'failed';
       setSourceStatuses({ ...request.statuses });
       if (results?.length) {
         setSearchResults(previous => dedupeAndSort([...previous, ...results], request.query.toLowerCase()));
@@ -47,15 +47,15 @@ export function useExternalSearch(
       return false;
     });
     try {
-      await searchExternalLeg(misses, request.query, request.entityTypes, request.controller.signal, (id, results) => {
-        if (results && !request.controller.signal.aborted && mayCacheSearchMetadata(id)) {
+      await searchExternalLeg(misses, request.query, request.entityTypes, request.controller.signal, (id, results, incomplete) => {
+        if (results && !incomplete && !request.controller.signal.aborted && mayCacheSearchMetadata(id)) {
           if (cache.current.size >= CACHE_LIMIT) cache.current.delete(cache.current.keys().next().value!);
           const safe = results.map(result => result.song
             ? { ...result, song: { ...result.song, streamId: undefined } }
             : result);
           cache.current.set(cacheKey(id), { expires: Date.now() + CACHE_TTL_MS, results: safe });
         }
-        complete(id, results);
+        complete(id, results, incomplete);
       });
     } catch {
       // Each attempted provider has already reported its own failure.

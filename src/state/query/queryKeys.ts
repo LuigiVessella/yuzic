@@ -29,6 +29,7 @@ export enum QueryKeys {
 	ServerNowPlaying = 'server-now-playing-v2',
 	LbSimilarForYou = 'lb-similar-for-you',
 	LbCreatedForPlaylists = 'lb-created-for-playlists',
+	ContextDiscovery = 'context-discovery',
 	ArtistMbid = 'artist-mbid-lookup',
 	Podcasts = 'server-podcasts',
 	Radio = 'server-radio-stations',

@@ -19,16 +19,19 @@ import { internAlbumRef, internArtistRef } from '@/domain/entities/internRef';
 /** The `artist-credit` entry shape MusicBrainz embeds on releases and tracks. */
 type MbArtistCredit = { name?: string; artist: { id?: string; name: string } };
 
+const creditName = (credit?: MbArtistCredit) => credit?.name?.trim() || credit?.artist.name?.trim();
+
 export function artistRef(provenance: Provenance, credits: MbArtistCredit[] | undefined): ArtistRef {
   const credit = credits?.[0];
   const nativeId = credit?.artist.id ?? '';
+  const name = creditName(credit);
   return internArtistRef({
     localId: makeLocalId('artist', provenance, nativeId),
     nativeId,
     externalIds: nativeId ? { mbid: nativeId } : {},
-    name: credit?.name ?? credit?.artist.name ?? 'Unknown Artist',
+    name: name ?? 'Unknown Artist',
     // MusicBrainz's search/lookup responses used here carry no artist image.
-    cover: missingCover(artistCoverSubject(credit?.name ?? credit?.artist.name, nativeId ? { mbid: nativeId } : {})),
+    cover: missingCover(artistCoverSubject(name, nativeId ? { mbid: nativeId } : {})),
   });
 }
 
@@ -37,7 +40,7 @@ export function releaseGroupDetails(dto: MbReleaseGroup) {
   const nativeId = dto.id ?? '';
   const title = dto.title ?? 'Unknown Album';
   const credit = dto['artist-credit']?.[0];
-  const artistName = credit?.name ?? credit?.artist.name ?? 'Unknown Artist';
+  const artistName = creditName(credit) ?? 'Unknown Artist';
   const parsedYear = Number(dto['first-release-date']?.slice(0, 4));
   const year = Number.isFinite(parsedYear) && parsedYear > 0 ? parsedYear : undefined;
   const releaseType: ReleaseType = dto['secondary-types']?.includes('Compilation') ? 'compilation'

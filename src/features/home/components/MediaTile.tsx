@@ -31,7 +31,7 @@ function MediaTile({ cover, title, subtitle, size, radius, onPress, onLongPress 
 
   return (
     <Wrapper onPress={onPress} onLongPress={onLongPress} style={containerStyle}>
-      <MediaImage cover={cover} size="grid" style={imageStyle} />
+      <MediaImage cover={cover} size="grid" style={imageStyle} neutralFallback />
       <Text numberOfLines={1} style={[styles.title, { color: colors.secondary }]}>{title}</Text>
       <Text numberOfLines={1} style={[styles.subtitle, { color: colors.subtext }]}>{subtitle}</Text>
     </Wrapper>

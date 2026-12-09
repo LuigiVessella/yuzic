@@ -65,10 +65,12 @@ type PlaylistResponse = {
 };
 
 function extractMbidFromIdentifier(identifier?: string | string[]): string | null {
-  const first = Array.isArray(identifier) ? identifier[0] : identifier;
-  if (!first) return null;
-  const match = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/i.exec(first);
-  return match ? match[1] : null;
+  for (const value of Array.isArray(identifier) ? identifier : [identifier]) {
+    if (typeof value !== 'string') continue;
+    const match = /^(?:https?:\/\/musicbrainz\.org\/recording\/)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(value.trim());
+    if (match) return match[1].toLowerCase();
+  }
+  return null;
 }
 
 function playlistMbidFromIdentifier(identifier?: string): string | null {
@@ -126,16 +128,20 @@ function mapTrack(track: JspfTrack): Song | null {
 /**
  * Fetches one createdfor playlist's full track listing.
  *
- * Public — createdfor playlists are always public — so no token is needed,
- * though sending one is harmless.
+ * The created-for playlists are public and fetched without a token.
  */
-async function fetchPlaylistTracks(playlistMbid: string): Promise<Song[]> {
-  const res = await fetchWithTimeout(`${BASE_URL}/playlist/${playlistMbid}`, {
+async function fetchPlaylistTracks(playlistMbid: string, signal?: AbortSignal): Promise<Song[] | 'rate-limited'> {
+  const res = await fetchWithTimeout(`${BASE_URL}/playlist/${encodeURIComponent(playlistMbid)}`, {
     headers: { 'Content-Type': 'application/json' },
+    signal,
   });
+  if (res.status === 204 || res.status === 404) {
+    reportRecommendation('listenbrainz', 'jams', 'no-candidates');
+    return [];
+  }
   if (!res.ok) {
     reportRecommendation('listenbrainz', 'jams', res.status === 429 ? 'rate-limit' : 'http-error', res.status);
-    return [];
+    return res.status === 429 ? 'rate-limited' : [];
   }
   const data = (await res.json()) as PlaylistResponse;
   const tracks = data?.playlist?.track;
@@ -144,9 +150,12 @@ async function fetchPlaylistTracks(playlistMbid: string): Promise<Song[]> {
     return [];
   }
   const mapped: Song[] = [];
+  const seen = new Set<string>();
   for (const track of tracks) {
     const song = mapTrack(track);
-    if (song) mapped.push(song);
+    if (!song || (song.externalIds.mbid && seen.has(song.externalIds.mbid))) continue;
+    if (song.externalIds.mbid) seen.add(song.externalIds.mbid);
+    mapped.push(song);
   }
   if (!mapped.length) reportRecommendation('listenbrainz', 'jams', 'no-candidates');
   return mapped;
@@ -175,7 +184,8 @@ function identifyMix(playlist: JspfPlaylist, username: string): CreatedForMixTyp
  * this is a Home shelf, not a critical path, and an empty array is what
  * makes the shelf hide itself.
  */
-export async function getCreatedForPlaylists(username?: string | null): Promise<LBCreatedForMix[]> {
+export async function getCreatedForPlaylists(username?: string | null, signal?: AbortSignal): Promise<LBCreatedForMix[]> {
+  if (signal?.aborted) return [];
   if (!username) {
     reportRecommendation('listenbrainz', 'jams', 'not-configured');
     return [];
@@ -184,8 +194,12 @@ export async function getCreatedForPlaylists(username?: string | null): Promise<
   try {
     const res = await fetchWithTimeout(
       `${BASE_URL}/user/${encodeURIComponent(username)}/playlists/createdfor`,
-      { headers: { 'Content-Type': 'application/json' } }
+      { headers: { 'Content-Type': 'application/json' }, signal }
     );
+    if (res.status === 204 || res.status === 404) {
+      reportRecommendation('listenbrainz', 'jams', 'no-generated-mixes');
+      return [];
+    }
     if (!res.ok) {
       reportRecommendation('listenbrainz', 'jams', res.status === 429 ? 'rate-limit' : 'http-error', res.status);
       return [];
@@ -213,16 +227,18 @@ export async function getCreatedForPlaylists(username?: string | null): Promise<
     if (!matched.length) reportRecommendation('listenbrainz', 'jams', 'no-generated-mixes');
     const mixes: LBCreatedForMix[] = [];
     for (const mix of matched) {
+      if (signal?.aborted) return [];
       try {
-        const tracks = await fetchPlaylistTracks(mix.playlistMbid);
+        const tracks = await fetchPlaylistTracks(mix.playlistMbid, signal);
+        if (tracks === 'rate-limited') break;
         if (tracks.length) mixes.push({ ...mix, tracks });
       } catch {
-        reportRecommendation('listenbrainz', 'jams', 'network-error');
+        if (!signal?.aborted) reportRecommendation('listenbrainz', 'jams', 'network-error');
       }
     }
     return mixes;
   } catch {
-    reportRecommendation('listenbrainz', 'jams', 'network-error');
+    if (!signal?.aborted) reportRecommendation('listenbrainz', 'jams', 'network-error');
     return [];
   }
 }

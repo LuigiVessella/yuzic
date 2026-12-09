@@ -1,14 +1,14 @@
 import { useSelector } from 'react-redux';
 import type { Song } from '@/domain/entities/Song';
-import { artistCoverSubject, missingCover } from '@/domain/entities/Cover';
-import { makeLocalId } from '@/domain/identity/LocalId';
-import { integrationProvenance } from '@/domain/identity/Provenance';
 import type { RecommendationCandidate } from '@/domain/playback/RecommendationCandidate';
 import { log } from '@/features/diagnostics/log';
 import { autoplayFailure, type AutoplayTrace } from '@/features/diagnostics/autoplay';
 import { useServerReachable } from '@/features/connectivity/useServerReachable';
 import { useCatalogStore } from '@/features/library/useCatalogStore';
-import { matchRecommendedSong } from '@/features/library/localFirst';
+import { localSongByRecordingId, matchRecommendedSong } from '@/features/library/localFirst';
+import {
+  COLLABORATIVE_RECORDING_PROVIDER, COLLABORATIVE_SOURCE, getCollaborativeRecordingMetadata, getCollaborativeRecordings,
+} from '@/providers/registry/collaborativeDiscovery';
 import {
   ACOUSTIC_AFFINITY_SOURCE, ARTIST_AFFINITY_SOURCE, RECORDING_AFFINITY_SOURCE, RECORDING_AFFINITY_USE,
   readArtistAffinity, readRecordingAffinity, resolveRecordingAffinitySeed,
@@ -18,32 +18,11 @@ import { useApi } from '@/providers/registry/useApi';
 import { selectSourceUse } from '@/features/settings/sources/state';
 import { selectActiveServerId } from '@/state/redux/selectors/serversSelectors';
 import { rankRecommendations, recommendationFromSong, type RecommendationEntry } from './rankRecommendations';
+import { candidateSong } from './recommendationSong';
 
 const LIMIT = 16;
 const DEADLINE = 9_000;
 const EMPTY: RecommendationEntry[] = [];
-
-function candidateSong(candidate: RecommendationCandidate): Song | null {
-  const id = candidate.recordingIds.mbid;
-  if (!id) return null;
-  const origin = integrationProvenance(candidate.provider);
-  const artistId = candidate.artistMbids?.[0] ?? '';
-  const externalIds = artistId ? { mbid: artistId } : {};
-  const artistCover = missingCover(artistCoverSubject(candidate.artist, externalIds));
-  const release = candidate.artworkRelease;
-  const cover = candidate.cover && candidate.cover.kind !== 'none' ? candidate.cover : missingCover(release
-    ? { kind: 'album', title: candidate.album ?? '', artistName: candidate.artist, exact: true, ...release }
-    : { kind: 'recording', mbid: id, artistName: candidate.artist, albumTitle: candidate.album });
-  const releaseIdentity = candidate.releaseIdentity;
-  return {
-    localId: makeLocalId('song', origin, id), nativeId: id, provenance: origin, externalIds: candidate.recordingIds,
-    title: candidate.title,
-    artist: { localId: makeLocalId('artist', origin, artistId), nativeId: artistId, externalIds, name: candidate.artist, cover: artistCover },
-    album: { localId: makeLocalId('album', origin, releaseIdentity?.mbid ?? ''), nativeId: releaseIdentity?.mbid ?? '',
-      externalIds: releaseIdentity ?? {}, title: candidate.album ?? '', cover },
-    cover, durationSeconds: candidate.durationSeconds ?? 0, contentKind: 'song', genres: [],
-  };
-}
 
 async function collect(
   provider: string, signal: AbortSignal, request: (signal: AbortSignal) => Promise<RecommendationEntry[]>,
@@ -122,13 +101,15 @@ export function useRecommendationCandidates() {
     });
     const knownMbid = seed.externalIds.mbid ?? owned?.externalIds.mbid;
     const artistSeed = owned?.artist.externalIds.mbid || !seed.artist.externalIds.mbid ? owned ?? seed : seed;
-    const lookup = resolveSeed && !owned && seed.provenance.origin === 'integration';
+    // The Labs use authorizes sending a recording ID. Resolving a missing ID
+    // from track names uses the separate external autoplay authorization.
+    const lookup = resolveSeed && useArtistRadio;
     trace?.('discovery-settings', { listenersLabs, artistRadio: useArtistRadio, recordingMbid: Boolean(knownMbid),
       artistMbid: Boolean(artistSeed.artist.externalIds.mbid), owned: Boolean(owned), serverOnline });
     if (useListeners && listenersLabs && (knownMbid || lookup)) {
       jobs.push(collect(RECORDING_AFFINITY_SOURCE, signal, async requestSignal => {
         if (knownMbid) trace?.('recording-identity', { outcome: 'known' });
-        const mbid = knownMbid ?? await resolveRecordingAffinitySeed(seed, requestSignal, trace);
+        const mbid = knownMbid ?? await resolveRecordingAffinitySeed(owned ?? seed, requestSignal, trace);
         if (requestSignal.aborted) return [];
         if (!mbid) {
           trace?.('discovery-limited', { reason: 'identity-unresolved' });
@@ -143,7 +124,8 @@ export function useRecommendationCandidates() {
       reason: !useListeners || !listenersLabs ? 'disabled' : 'missing-recording-mbid' });
     if (useListeners && !listenersLabs) trace?.('discovery-limited', { reason: 'source-disabled' });
     const candidates = (await Promise.all(jobs)).flat();
-    const usable = useArtistRadio ? rankRecommendations(candidates, { exclude: [seed, ...(owned ? [owned] : [])], limit: 4 }).songs.length : 0;
+    const outside = useArtistRadio ? candidates.filter(({ song }) => song.provenance.origin === 'integration') : [];
+    const usable = rankRecommendations(outside, { exclude: [seed, ...(owned ? [owned] : [])], limit: 4 }).songs.length;
     if (usable < 4 && useArtistRadio && !signal.aborted) {
       const fallback = await collect(ARTIST_AFFINITY_SOURCE, signal,
         async requestSignal => {
@@ -161,5 +143,26 @@ export function useRecommendationCandidates() {
     return candidates;
   }
 
-  return { collectForSeed, serverOnline, acousticAvailable: Boolean(acoustic), listenersLabs };
+  async function collectCollaborative(username: string, signal: AbortSignal) {
+    const { rows, freshFor } = await getCollaborativeRecordings(username, signal);
+    if (signal.aborted || !rows.length) return { entries: EMPTY, freshFor };
+    const entries: RecommendationEntry[] = [];
+    const unmatched = rows.filter(({ mbid, score, rank }) => {
+      const song = localSongByRecordingId(catalog.match, { mbid });
+      if (!song || song.contentKind !== 'song') return true;
+      const entry = recommendationFromSong(song, COLLABORATIVE_SOURCE, rank);
+      entries.push({ ...entry, candidate: { ...entry.candidate, score } });
+      return false;
+    });
+    const metadata = await getCollaborativeRecordingMetadata(unmatched, signal);
+    if (signal.aborted) return { entries: EMPTY, freshFor: 0 };
+    for (const candidate of metadata.candidates) {
+      const match = matchRecommendedSong(catalog.match, candidate).song;
+      const song = match?.contentKind === 'song' ? match : candidateSong(candidate, COLLABORATIVE_RECORDING_PROVIDER);
+      if (song) entries.push({ ...recommendationFromSong(song, candidate.provider, candidate.rank), candidate });
+    }
+    return { entries, freshFor: metadata.freshFor };
+  }
+
+  return { collectForSeed, collectCollaborative, serverOnline, acousticAvailable: Boolean(acoustic), listenersLabs };
 }

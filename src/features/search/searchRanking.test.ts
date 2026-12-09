@@ -145,6 +145,27 @@ describe('compareResults', () => {
 });
 
 describe('dedupeAndSort', () => {
+  it('keeps the canonical In Rainbows release group and specific edition separately', () => {
+    const group = result({ id: 'group', source: 'external', externalSource: 'musicbrainz',
+      externalIds: { mbid: '6e335887-60ba-38f0-95af-fae7774336bf', mbidType: 'release-group' } });
+    const edition = result({ id: 'edition',
+      externalIds: { mbid: '1a33443c-3fff-450f-8298-efbc65659d32', mbidType: 'release' } });
+    expect(dedupeAndSort([group, edition], 'In Rainbows')).toEqual([edition, group]);
+  });
+
+  it.each(['song', 'album'] as const)('recovers the credited Esibizionista %s when the MBID agrees', type => {
+    const externalIds = type === 'album' ? { mbid: 'same', mbidType: 'release' as const } : { mbid: 'same' };
+    const local = result({ id: 'owned', type, title: 'Esibizionista', subtext: 'Unknown Artist',
+      artistName: 'Unknown Artist', externalIds });
+    const credited = result({ ...local, id: 'catalogue', source: 'external', externalSource: 'musicbrainz',
+      artistName: 'Annalisa', subtext: 'Annalisa' });
+    const other = result({ ...credited, id: 'homonym', artistName: 'Other', externalIds: { ...externalIds, mbid: 'other' } });
+    const ordered = dedupeAndSort([local, other, credited], 'Esibizionista');
+    expect(ordered).toHaveLength(2);
+    expect(ordered[0]).toMatchObject({ id: 'owned', artistName: 'Annalisa', subtext: 'Annalisa' });
+    expect(dedupeAndSort([local, other], 'Esibizionista')[0].id).toBe('homonym');
+  });
+
   it('prioritizes the exact artist and its tracks for an artist-shaped query', () => {
     const artist = result({ id: 'artist', title: 'Daft Punk', type: 'artist', source: 'external' });
     const track = result({ id: 'track', title: 'Around the World', artistName: 'Daft Punk', type: 'song', source: 'external' });

@@ -72,16 +72,16 @@ describe('buildListenerSections', () => {
     expect(buildListenerSections(seeds({ isOffline: true }))).toEqual([])
   })
 
-  it('seeds similar artists from the first library seed, and always offers the made-for-you mixes', () => {
+  it('puts made-for-you mixes first, then seeds similar artists from the library', () => {
     const sections = buildListenerSections(seeds({ similarSeeds: ['Radiohead', 'Bowie'] }))
 
-    expect(sections[0]).toEqual({
+    expect(sections[3]).toEqual({
       key: 'lbSimilarArtistsForYou',
       type: 'lbSimilarArtistsForYou',
       artistName: 'Radiohead',
       artistNames: ['Radiohead', 'Bowie'],
     })
-    expect(sections.filter(s => s.type === 'lbCreatedFor').map(s => s.mixType))
+    expect(sections.slice(0, 3).map(s => s.type === 'lbCreatedFor' ? s.mixType : undefined))
       .toEqual(['daily-jams', 'weekly-jams', 'weekly-exploration'])
   })
 

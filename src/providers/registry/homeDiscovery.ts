@@ -63,7 +63,7 @@ export const HOME_SOURCE_TIERS: readonly HomeSourceTier[] = [
   {
     source: 'listenbrainz',
     badge: { letter: 'B', color: sourceColor.listenbrainz },
-    shelves: ['lbSimilarArtistsForYou', 'lbCreatedForDailyJams', 'lbCreatedForWeeklyJams', 'lbCreatedForWeeklyExploration'],
+    shelves: ['lbCreatedForDailyJams', 'lbCreatedForWeeklyJams', 'lbCreatedForWeeklyExploration', 'lbSimilarArtistsForYou'],
     build: buildListenerSections,
     shuffleDaily: false,
     account: {

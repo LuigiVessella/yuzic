@@ -39,6 +39,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { selectLanguage } from '@/features/settings/appearance/state';
 import i18n from '@/i18n';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { holdsCollaborativeRecommendations, watchCollaborativeAccount } from '@/features/recommendations/collaborativeQuery'
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { queryCacheStorage } from '@/state/mmkvStorage';
 import NetInfo from '@react-native-community/netinfo';
@@ -169,6 +170,8 @@ const queryClient = new QueryClient({
   },
 });
 
+watchCollaborativeAccount(store, queryClient);
+
 const QUERY_CACHE_MAX_AGE = 1000 * 60 * 60 * 24 * 30;
 
 // Named for what it persists, not for AsyncStorage — the storage behind it
@@ -200,7 +203,8 @@ const dehydrateOptions = {
   shouldDehydrateQuery: (query: Parameters<typeof defaultShouldDehydrateQuery>[0]) =>
     defaultShouldDehydrateQuery(query)
     && !isCatalogQuery(query.queryKey)
-    && !holdsStreamCredentials(query.queryKey),
+    && !holdsStreamCredentials(query.queryKey)
+    && query.queryKey[0] !== QueryKeys.ContextDiscovery && !holdsCollaborativeRecommendations(query.queryKey),
 };
 
 const OFFLINE_TOAST_ID = 'offline-banner';

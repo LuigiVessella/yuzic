@@ -15,6 +15,7 @@ import { mapRecording } from '@/providers/integration/musicbrainz/mapRecording';
 import { readArtistAffinity, readRecordingAffinity, resolveRecordingAffinitySeed } from '@/providers/registry/recommendationSources';
 import { useApi } from '@/providers/registry/useApi';
 import { useRecommendationCandidates } from './useRecommendationCandidates';
+import { getCollaborativeRecordingMetadata, getCollaborativeRecordings } from '@/providers/integration/listenbrainz/recommendations/getCollaborativeRecordings';
 
 const mockBridgeConnection = { url: 'https://bridge.example', token: 'fixture' };
 jest.mock('react-redux', () => ({ useSelector: jest.fn() }));
@@ -33,6 +34,10 @@ jest.mock('@/providers/integration/externalStreaming/client', () => ({
 }));
 jest.mock('@/providers/registry/useApi', () => ({ useApi: jest.fn() }));
 jest.mock('@/providers/registry/similarityService', () => ({ useSimilarityService: () => null }));
+jest.mock('@/providers/integration/listenbrainz/recommendations/getCollaborativeRecordings', () => ({
+  COLLABORATIVE_SOURCE: 'listenbrainz-collaborative',
+  getCollaborativeRecordings: jest.fn(), getCollaborativeRecordingMetadata: jest.fn(),
+}));
 jest.mock('@/providers/registry/recommendationSources', () => ({
   ACOUSTIC_AFFINITY_SOURCE: 'audiomuse', ARTIST_AFFINITY_SOURCE: 'listenbrainz-artist-radio', RECORDING_AFFINITY_SOURCE: 'listenbrainz',
   RECORDING_AFFINITY_USE: 'listenbrainz.songRadio',
@@ -60,11 +65,73 @@ beforeEach(() => {
   jest.mocked(readArtistAffinity).mockResolvedValue([related]);
 });
 
-async function collect(song: Song, labs: boolean, owned: Song | null = null) {
+async function collect(song: Song, labs: boolean, owned: Song | null = null, external = true) {
   jest.mocked(useSelector).mockReturnValueOnce('library').mockReturnValueOnce(labs);
   const { result } = await renderHook(useRecommendationCandidates);
-  return result.current.collectForSeed(song, new AbortController().signal, true, owned, true, true, trace);
+  return result.current.collectForSeed(song, new AbortController().signal, true, owned, true, external, trace);
 }
+
+it.each([false, true])('resolves a library seed without a recording MBID only in the opted-in external path (%s)', async external => {
+  const owned = { ...seed, nativeId: 'owned', provenance: serverProvenance('library'), contentKind: 'song' } as Song;
+  getSimilarSongs.mockResolvedValue([]);
+  jest.mocked(resolveRecordingAffinitySeed).mockResolvedValue('identified');
+  jest.mocked(readRecordingAffinity).mockResolvedValue([related]);
+  await collect(owned, true, owned, external);
+  if (external) {
+    expect(resolveRecordingAffinitySeed).toHaveBeenCalledWith(owned, expect.anything(), trace);
+    expect(readRecordingAffinity).toHaveBeenCalledWith('identified', expect.anything());
+  } else {
+    expect(resolveRecordingAffinitySeed).not.toHaveBeenCalled();
+    expect(readRecordingAffinity).not.toHaveBeenCalled();
+    expect(readArtistAffinity).not.toHaveBeenCalled();
+  }
+});
+
+it('does not send an unowned seed for identification with the Labs use alone', async () => {
+  await collect(seed, true, null, false);
+  expect(resolveRecordingAffinitySeed).not.toHaveBeenCalled();
+  expect(readRecordingAffinity).not.toHaveBeenCalled();
+});
+
+it('resolves CF recordings against the library first and leaves unmatched audio unresolved', async () => {
+  const owned = { ...seed, localId: 'owned', nativeId: 'owned', externalIds: { mbid: 'owned-mbid' },
+    provenance: serverProvenance('library'), contentKind: 'song' } as Song;
+  const match = buildLibraryIndex({ songs: [owned], artists: [], albums: [] });
+  jest.mocked(useCatalogStore).mockReturnValue({ match } as ReturnType<typeof useCatalogStore>);
+  const unmatched = { mbid: 'recording-id', score: 2, rank: 1 };
+  jest.mocked(getCollaborativeRecordings).mockResolvedValue({
+    rows: [{ mbid: 'owned-mbid', score: 3, rank: 0 }, unmatched], freshFor: 21_600_000,
+  });
+  jest.mocked(getCollaborativeRecordingMetadata).mockResolvedValue({
+    candidates: [{ ...related, provider: 'listenbrainz-collaborative', rank: 1, score: 2 }], freshFor: 21_600_000,
+  });
+  const { result } = await renderHook(useRecommendationCandidates);
+  const signal = new AbortController().signal;
+  const { entries } = await result.current.collectCollaborative('listener', signal);
+  expect(getCollaborativeRecordingMetadata).toHaveBeenCalledWith([unmatched], signal);
+  expect(entries[0]).toMatchObject({ song: owned, candidate: { provider: 'listenbrainz-collaborative', score: 3 } });
+  expect(entries[1].song.provenance).toEqual(integrationProvenance('listenbrainz'));
+  expect(entries[1].song.streamId).toBeUndefined();
+  expect(startBridgeTrack).not.toHaveBeenCalled();
+
+  jest.mocked(startBridgeTrack).mockResolvedValueOnce('cf-fixture');
+  jest.mocked(waitForBridgeAudio).mockResolvedValueOnce({
+    url: 'https://bridge.example/audio', active: false,
+    selectedSource: {
+      selectionId: 'selection', sourceType: 'unknown', sourceTitle: 'Incompatible recording',
+      sourceArtist: 'Different artist', durationMs: 120_000, identityStatus: 'unverified',
+      fieldProvenance: { title: 'musicCatalog', artist: 'musicCatalog' },
+    },
+  });
+  const playExternalResource = jest.fn();
+  const playback = await renderHook(() => useBridgePlayback(
+    'library', createPlaybackSession(), { playSong: jest.fn(), playExternalResource },
+    createBridgePlaybackReporter(), () => null,
+  ));
+  await act(async () => { await playback.result.current.playRecording(entries[1].song, 'discovery'); });
+  expect(playExternalResource).not.toHaveBeenCalled();
+  expect(cancelBridgeTrack).toHaveBeenCalledWith(mockBridgeConnection, 'cf-fixture');
+});
 
 it('uses Artist Radio with Labs off, with an artist MBID and no library copy', async () => {
   const results = await collect(seed, false);
@@ -112,6 +179,16 @@ it('keeps an independently returned Jellyfin recommendation when Similar Recordi
   const results = await collect(owned, true, owned);
   expect(getSimilarSongs).toHaveBeenCalledWith('server-seed');
   expect(results.map(({ song }) => song.title)).toEqual(['Library suggestion', 'Related recording']);
+});
+
+it('allows opted-in Artist Radio to contribute even when the library already supplies four tracks', async () => {
+  const owned: Song = { ...seed, nativeId: 'server-seed', provenance: serverProvenance('library'), contentKind: 'song' };
+  getSimilarSongs.mockResolvedValue(Array.from({ length: 4 }, (_, index) => ({
+    ...owned, localId: `local-${index}`, title: `Library suggestion ${index}`, artist: { name: `Artist ${index}` },
+  })));
+  const results = await collect(owned, false, owned);
+  expect(results.filter(({ song }) => song.provenance.origin === 'server')).toHaveLength(4);
+  expect(results.find(({ song }) => song.provenance.origin === 'integration')?.song.title).toBe('Related recording');
 });
 
 it.each(['compatible', 'incompatible'] as const)('gives Search and Discovery the same %s Bridge verdict', async outcome => {

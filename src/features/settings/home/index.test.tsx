@@ -1,9 +1,10 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 
 import Settings from './';
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '0.0.0' } } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-redux', () => ({ useSelector: () => ({ type: 'navidrome', username: 'tester', serverUrl: 'https://example.test' }) }));
@@ -22,8 +23,7 @@ jest.mock('../components/SettingsRow', () => {
   return SettingsRow;
 });
 jest.mock('@/components/Touchable', () => {
-  const Touchable = ({ children }: any) => <>{children}</>;
-  return Touchable;
+  return require('react-native').Pressable;
 });
 jest.mock('@/components/UserAvatar', () => () => null);
 
@@ -34,12 +34,12 @@ describe('Settings home', () => {
     // The four conceptual levels are presentation only; the rows, routes and
     // summaries they hold are the pre-existing ones.
     expect(view.getByText('settings.sections.normal')).toBeTruthy();
-    expect(view.getByText('settings.sections.advanced')).toBeTruthy();
+    expect(view.getByText('settings.sections.accountsAndSources')).toBeTruthy();
+    expect(view.getByText('settings.sections.privacyPermissions')).toBeTruthy();
     expect(view.getByText('settings.sections.developerDiagnostics')).toBeTruthy();
     expect(view.getByText('settings.sections.about')).toBeTruthy();
 
     for (const key of [
-      'settings.rows.server',
       'settings.rows.library',
       'settings.rows.player',
       'settings.rows.appearance',
@@ -58,6 +58,9 @@ describe('Settings home', () => {
     ]) {
       expect(view.getByText(key)).toBeTruthy();
     }
+    expect(view.queryByText('settings.rows.server')).toBeNull();
+    await fireEvent.press(view.getByHintText('settings.rows.server'));
+    expect(mockPush).toHaveBeenCalledWith('/settings/serverView');
   });
 
   /**

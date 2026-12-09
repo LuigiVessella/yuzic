@@ -216,6 +216,22 @@ describe('cover resolution', () => {
     expect(resolution.resolveCoverNow(gap)).toEqual({ cover: url('exact'), from: 'library' });
   });
 
+  it('reuses authorized recording artwork on a cache-only search result without requesting it', async () => {
+    const cover = url('https://example.test/recording.jpg');
+    const archive = backup('coverartarchive', () => cover);
+    mockBackups.coverartarchive = archive;
+    const { resolution } = load();
+    resolution.setCoverResolutionContext({ online: true, backups: ['coverartarchive'] });
+    const subject = { kind: 'recording', mbid: 'shared', artistName: 'Annalisa' } as const;
+    const search = { kind: 'none', subject: { ...subject, cachedOnly: true } } as const;
+    request(resolution, search);
+    expect(archive.lookup).not.toHaveBeenCalled();
+    request(resolution, { kind: 'none', subject });
+    await flush();
+    expect(resolution.resolveCoverNow(search)).toEqual({ cover, from: 'coverartarchive' });
+    expect(archive.lookup).toHaveBeenCalledTimes(1);
+  });
+
   it('publishes late artwork only on the matching recording subject and coalesces requests', async () => {
     let finish!: (artwork: CoverSource) => void;
     mockBackups.coverartarchive = backup('coverartarchive', () => null);

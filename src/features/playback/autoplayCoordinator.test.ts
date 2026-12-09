@@ -212,6 +212,17 @@ describe('Continuous Discovery', () => {
     expect(h.engineCalls).toEqual([]);
   });
 
+  it('keeps the existing native track and stages a ranked external successor ahead of later local alternatives', async () => {
+    const external = { ...candidates[1], provenance: integrationProvenance('listenbrainz') };
+    const h = harness({ queue: [resource('seed')], segments, canStageExternal: () => true,
+      singleCandidates: jest.fn().mockResolvedValue([candidates[0], external, candidates[2], candidates[3]]) });
+    start(h);
+    await h.coordinator.fillQueueIfLow();
+    expect(ids(h.queue)).toEqual(['seed', '10']);
+    expect(h.pending.map(entry => entry.song.nativeId)).toEqual(['11', '12', '13']);
+    expect(h.pending[0].reference.state).toBe('unresolved');
+  });
+
   it('refills usable recommendations while retaining an explicitly rejected row', async () => {
     const external = candidates.map(track => ({ ...track, provenance: integrationProvenance('listenbrainz') }));
     const h = harness({ queue: [resource('seed')], segments, canStageExternal: () => true,

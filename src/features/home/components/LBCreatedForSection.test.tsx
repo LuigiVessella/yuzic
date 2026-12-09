@@ -153,8 +153,10 @@ describe('LBCreatedForSection', () => {
   });
 
   it('plays only library copies, keeping the tapped song after missing entries', async () => {
-    const owned = { ...sampleTrack, nativeId: 'server-42', provenance: { origin: 'server', serverId: 's1' }, contentKind: 'song' } as Song;
-    const missing = { ...sampleTrack, nativeId: 'missing', title: 'Missing Song' };
+    const owned = { ...sampleTrack, localId: 'local:song:server:s1:server-42', nativeId: 'server-42',
+      provenance: { origin: 'server', serverId: 's1' }, contentKind: 'song' } as Song;
+    const missing = { ...sampleTrack, localId: 'local:song:ext:listenbrainz:missing' as Song['localId'],
+      nativeId: 'missing', title: 'Missing Song' };
     mockLocalCopies.set(sampleTrack.nativeId, owned);
     mockUseQuery.mockReturnValue({ data: [missing, sampleTrack], isLoading: false });
     const view = await renderWithStore(<LBCreatedForSection sectionKey="mix" mixType="daily-jams" />);
@@ -193,7 +195,7 @@ describe('LBCreatedForSection', () => {
   });
 
   it('renders nothing when ListenBrainz discovery is disabled', async () => {
-    mockUseQuery.mockReturnValue({ data: [], isLoading: false });
+    mockUseQuery.mockReturnValue({ data: [sampleTrack], isLoading: false });
 
     const view = await renderWithStore(
       <LBCreatedForSection sectionKey="lbCreatedForDailyJams" mixType="daily-jams" />,

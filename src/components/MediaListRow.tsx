@@ -24,6 +24,9 @@ type Props = {
   subtitleTrailing?: React.ReactNode;
   roundedCover?: boolean;
   showCover?: boolean;
+  neutralCover?: boolean;
+  annotation?: string;
+  selected?: boolean;
   variant?: 'default' | 'compact';
   /**
    * Extra style on the row itself. **Lands after the density padding**, so a
@@ -55,6 +58,9 @@ export default function MediaListRow({
   subtitleTrailing,
   roundedCover,
   showCover = true,
+  neutralCover = false,
+  annotation,
+  selected,
   variant = 'default',
   rowStyle,
   style,
@@ -74,10 +80,11 @@ export default function MediaListRow({
    * track and every search result. The separator is a translated string: a
    * comma is not the list separator in all four locales the app ships.
    */
+  const subtitleLabel = [subtitle, annotation].filter(Boolean).join(' · ');
   const accessibleName = !onPress
     ? undefined
-    : subtitle
-      ? t('a11y.rows.titleAndSubtitle', { title, subtitle })
+    : subtitleLabel
+      ? t('a11y.rows.titleAndSubtitle', { title, subtitle: subtitleLabel })
       : title;
 
   return (
@@ -95,7 +102,7 @@ export default function MediaListRow({
           testID={testID}
           accessibilityRole={onPress ? 'button' : undefined}
           accessibilityLabel={accessibleName}
-          accessibilityState={{ disabled: disabled || !onPress }}
+          accessibilityState={{ disabled: disabled || !onPress, selected }}
           style={styles.content}
           onPress={onPress}
           disabled={disabled || !onPress}
@@ -105,6 +112,7 @@ export default function MediaListRow({
             <MediaImage
               cover={cover}
               fallbackCover={fallbackCover}
+              neutralFallback={neutralCover}
               size={isCompact ? 'thumb' : 'grid'}
               style={[
                 styles.cover,
@@ -118,7 +126,7 @@ export default function MediaListRow({
           <View style={[styles.textContainer, !showCover && styles.textContainerNoCover]}>
             <Text
               numberOfLines={1}
-              style={[isCompact ? styles.compactTitle : styles.title, { color: colors.secondary }]}
+              style={[isCompact ? styles.compactTitle : styles.title, { color: selected ? colors.themeColor : colors.secondary }]}
             >
               {title}
             </Text>
@@ -138,6 +146,7 @@ export default function MediaListRow({
                 {subtitleTrailing}
               </View>
             )}
+            {annotation && <Text style={[typography.caption, { color: colors.subtext }]}>{annotation}</Text>}
           </View>
         </Touchable>
 

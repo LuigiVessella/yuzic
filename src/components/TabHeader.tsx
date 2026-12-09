@@ -43,7 +43,7 @@ export default function TabHeader({ title, branded = false, username, onAccountP
   const fadeOut = FadeOut.duration(reduced ? motion.quick : motion.quick);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, branded && styles.branded]}>
       <View style={styles.identity}>
         {branded && <Image source={require('../../assets/images/logo-fork-blue.png')} style={styles.logo} accessible={false} />}
         <Text style={[styles.title, { color: colors.secondary }]}>{title}</Text>
@@ -95,6 +95,7 @@ const styles = StyleSheet.create({
   title: {
     ...typography.screenTitle,
   },
+  branded: { paddingVertical: spacing.xs, minHeight: controlSize.topBarHeight },
   identity: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   logo: { width: 28, height: 28 },
   actions: {

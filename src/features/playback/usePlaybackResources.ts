@@ -35,7 +35,7 @@ export type PlaybackResources = ReturnType<typeof usePlaybackResources>;
  * Each reads the user's settings at the moment it is called, never the ones
  * in force when a queue was built.
  */
-export function usePlaybackResources() {
+export function usePlaybackResources(bridgeConfigured: boolean) {
   const api = useApi();
   const { getLocalPath } = useDownloadActions();
   const streamQuality = useLatestRef(useStreamQuality());
@@ -128,20 +128,22 @@ export function usePlaybackResources() {
     const resource = owned ? resolvePlayableSong(owned) : null;
     return resource && (!offline || resource.filePath) ? resource : null;
   }, [catalog, getLocalPath, offline, resolvePlayableSong]);
-  const { collectForSeed } = useRecommendationCandidates();
+  const { collectForSeed, serverOnline } = useRecommendationCandidates();
   const externalAutoplay = useSelector(selectExternalAutoplayEnabled);
+  const externalEligible = externalAutoplay && bridgeConfigured && !offline;
   const singleCandidates = useLatestRef(async (seed: Song, signal: AbortSignal, model: ListenerModel, recent: Song[], exclude: Song[], trace: AutoplayTrace) => {
     const owned = seed.provenance.origin === 'server' ? seed : localSong(catalog.match, seed, song => !!getLocalPath(song.localId));
     trace('seed-availability', { owned: Boolean(owned), offline, externalAutoplay, listenerInformed: model.informed });
     if (offline) trace('provider-skipped', { reason: 'server-unreachable' });
-    const entries = offline ? [] : await collectForSeed(seed, signal, true, owned, true, externalAutoplay, trace);
+    const entries = offline ? [] : await collectForSeed(seed, signal, true, owned, true, externalEligible, trace);
     const recentLibrary = [...recent].reverse().find(song => song.provenance.origin === 'server' && song.contentKind === 'song' &&
       normalizeName(song.artist.name) === normalizeName(seed.artist.name) && song.localId !== owned?.localId);
     if (entries.length < 8 && !offline && !signal.aborted && recentLibrary) {
       entries.push(...await collectForSeed(recentLibrary, signal, false, recentLibrary, false, false, trace));
     }
     if (signal.aborted) return [];
-    const ready = entries.filter(({ song }) => song.provenance.origin === 'server');
+    const ready = entries.filter(({ song }) => song.provenance.origin === 'server' &&
+      (getLocalPath(song.localId) || (serverOnline && resolvePlayableSong(song))));
     const providerOwned = ready.length;
     if (ready.length < 4) {
       // The fallback keeps a musical connection even when affinity providers
@@ -151,23 +153,32 @@ export function usePlaybackResources() {
       const genres = new Set((anchor.genres ?? []).map(normalizeName));
       for (const song of catalog.songs.values()) {
         if (song.provenance.origin !== 'server' || song.contentKind !== 'song' || song.localId === anchor.localId) continue;
-        if (offline && !getLocalPath(song.localId)) continue;
         if (normalizeName(song.artist.name) !== artist && !song.genres.some(genre => genres.has(normalizeName(genre)))) continue;
+        if (!getLocalPath(song.localId) && (offline || !serverOnline || !resolvePlayableSong(song))) continue;
         ready.push(recommendationFromSong(song, 'server', 16 + ready.length));
         if (ready.length === 24) break;
       }
     }
-    const ownedRanked = rankRecommendations(ready, { model, exclude, limit: 16 });
-    const catalogueRanked = rankRecommendations(entries.filter(({ song }) => song.provenance.origin !== 'server'), {
-      model, exclude: [...exclude, ...ownedRanked.songs], limit: 16 - ownedRanked.songs.length,
+    // An external suggestion is offered on its text identity, not on a recording
+    // MBID: the Bridge matches by title/artist/version/duration and the queue shows
+    // it as pending audio until prepared. Requiring an MBID here would block a
+    // legitimate recommendation (e.g. a Deezer-derived match) that the Bridge can
+    // still resolve, while the unverified source is never credited with one (§8).
+    const catalogue = entries.filter(({ song }) => song.provenance.origin === 'integration' && song.contentKind === 'song');
+    const eligible = externalEligible ? [...ready, ...catalogue] : ready;
+    const { songs, duplicates } = rankRecommendations(eligible, { model, exclude, limit: 16, diversify: true });
+    const local = songs.filter(song => song.provenance.origin === 'server').length;
+    trace('discovery-ranked', {
+      catalogueFallback: ready.length - providerOwned, duplicates,
+      localUnavailable: entries.filter(({ song }) => song.provenance.origin === 'server').length - providerOwned,
+      externalDisabled: externalEligible ? 0 : catalogue.length,
+      rankedOut: eligible.length - songs.length - duplicates, local, external: songs.length - local,
     });
-    const duplicates = ownedRanked.duplicates + catalogueRanked.duplicates;
-    const available = ownedRanked.songs.length + catalogueRanked.songs.length;
-    trace('discovery-ranked', { catalogueFallback: ready.length - providerOwned, duplicates,
-      rankedOut: entries.length + ready.length - providerOwned - available - duplicates,
-      local: ownedRanked.songs.length, external: catalogueRanked.songs.length });
-    return [...ownedRanked.songs, ...catalogueRanked.songs];
+    return songs;
   });
 
-  return { api, buildItem, toMediaItems, resolvePlayableSong, resolve, queueFillProviders, radioCandidates, singleCandidates, resolveRecommendationLocal };
+  return {
+    api, buildItem, toMediaItems, resolvePlayableSong, resolve, queueFillProviders,
+    radioCandidates, singleCandidates, resolveRecommendationLocal, externalEligible,
+  };
 }

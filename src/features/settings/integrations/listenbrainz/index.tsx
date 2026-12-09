@@ -12,17 +12,20 @@ import {
   useListenBrainzToken,
   listenBrainzCredentialScope,
   selectListenBrainzMetadataLookupEnabled,
+  selectCollaborativeUsername,
 } from '@/state/redux/selectors/listenbrainzSelectors';
 import {
   setUsername,
   setAuthenticated,
   disconnect,
   setMetadataLookupEnabled,
+  setCollaborativeEnabled,
 } from '@/state/redux/slices/listenbrainzSlice';
 import { selectActiveServer } from '@/state/redux/selectors/serversSelectors';
 import * as listenbrainz from '@/providers/integration/listenbrainz';
 import { setCredential, forgetCredentials } from '@/state/credentialCache';
-import SettingsRow from '../../components/SettingsRow';
+import SettingsCardHeader from '../../components/SettingsCardHeader';
+import SettingsToggleGroup from '../../components/SettingsToggleGroup';
 
 const ListenBrainzView: React.FC = () => {
   const { t } = useTranslation();
@@ -40,12 +43,14 @@ const ListenBrainzView: React.FC = () => {
   useEffect(() => { setLocalToken(cachedToken); }, [cachedToken]);
   const isAuthenticated = useSelector(selectListenBrainzAuthenticated);
   const metadataLookupEnabled = useSelector(selectListenBrainzMetadataLookupEnabled);
+  const collaborativeUsername = useSelector(selectCollaborativeUsername);
   const config = useMemo(() => (username && token ? { username, token } : null), [username, token]);
 
   const [isLoading, setIsLoading] = useState(false);
 
   const handleTokenChange = (value: string) => {
     const trimmed = value.trim();
+    if (trimmed !== token && metadataLookupEnabled) dispatch(setMetadataLookupEnabled({ serverId, value: false }));
     setLocalToken(trimmed);
     dispatch(setAuthenticated({ serverId, value: false }));
     void setCredential(listenBrainzCredentialScope(serverId), 'token', trimmed);
@@ -127,13 +132,24 @@ const ListenBrainzView: React.FC = () => {
         onConnectivityPress={handlePing}
       />
 
-      {isAuthenticated && (
-        <SettingsRow
-          testID="listenbrainz-metadata-lookup"
-          label={t('settings.listenBrainz.metadataLookup')}
-          checked={metadataLookupEnabled}
-          onPress={() => dispatch(setMetadataLookupEnabled({ serverId, value: !metadataLookupEnabled }))}
-        />
+      {username.trim() !== '' && (
+        <>
+          <SettingsCardHeader subtle title={t('settings.sections.privacyPermissions')} />
+          <SettingsToggleGroup items={[
+            {
+              label: t('settings.listenBrainz.collaborative'),
+              subtext: t('settings.listenBrainz.collaborativeDescription'),
+              value: Boolean(collaborativeUsername),
+              onValueChange: value => dispatch(setCollaborativeEnabled({ serverId, value })),
+            },
+            ...(isAuthenticated || metadataLookupEnabled ? [{
+              label: t('settings.listenBrainz.metadataLookup'),
+              subtext: t('settings.listenBrainz.metadataLookupDescription'),
+              value: metadataLookupEnabled,
+              onValueChange: (value: boolean) => dispatch(setMetadataLookupEnabled({ serverId, value })),
+            }] : []),
+          ]} />
+        </>
       )}
 
       {isAuthenticated && (

@@ -2,7 +2,9 @@
   "settings": {
     "title": "Paramètres",
     "sections": {
-      "normal": "Normal",
+      "normal": "Écoute et découverte",
+      "accountsAndSources": "Comptes et sources",
+      "privacyPermissions": "Confidentialité et autorisations",
       "advanced": "Avancé",
       "developerDiagnostics": "Diagnostics développeur",
       "general": "Général",
@@ -450,8 +452,10 @@
       "connectionFailed": "Échec de la connexion.",
       "connectFailed": "Échec de la connexion à ListenBrainz.",
       "disconnected": "Déconnecté de ListenBrainz.",
-      "metadataLookup": "Résolution des identités",
-      "metadataLookupDescription": "Utilise le compte configuré pour résoudre les identifiants d'enregistrement et d'artiste avec ListenBrainz. N'active pas le scrobbling.",
+      "metadataLookup": "Partager les détails des titres pour les identifier",
+      "collaborative": "Recommandations collaboratives personnelles",
+      "collaborativeDescription": "Utilise votre nom ListenBrainz pour obtenir des recommandations selon vos goûts et retrouver les enregistrements suggérés.",
+      "metadataLookupDescription": "Utilise le jeton du compte pour envoyer à ListenBrainz le titre, le nom de l’artiste et celui de l’album lorsqu’un identifiant reste à vérifier.",
       "credentialsTitle": "Identifiants",
       "credentialsHelper": "Identifiant et jeton depuis listenbrainz.org/profile.",
       "scrobble": "Scrobbler",
@@ -1048,10 +1052,15 @@
     "preparing": "Préparation de {{title}} via SoulSync",
     "previewUnavailable": "SoulSync a trouvé uniquement un extrait.",
     "playFailed": "Impossible de lire ce titre via SoulSync.",
+    "sourceAuthenticationRequired": "La source audio nécessite une authentification.",
+    "sourceTemporarilyUnavailable": "La source audio est temporairement indisponible. Réessayez plus tard.",
     "uncertainSource": "Enregistrement non confirmé",
     "uncertainSourceBody": "SoulSync a trouvé un fichier audio, mais Yuzic n’a pas pu confirmer qu’il correspond au titre. Vous pouvez l’écouter sans l’ajouter à votre historique.",
     "playAnyway": "Écouter quand même",
-    "incompatibleSource": "SoulSync a renvoyé un autre enregistrement."
+    "incompatibleSource": "SoulSync a renvoyé un autre enregistrement.",
+    "incompatibleSourceCooldown": "SoulSync a renvoyé un autre enregistrement. Réessayez dans deux minutes.",
+    "noMatch": "SoulSync n'a trouvé aucun enregistrement correspondant.",
+    "audioUnavailable": "SoulSync n'a pas pu obtenir d'audio lisible pour cet enregistrement."
   },
   "search": {
     "title": "Recherche",
@@ -1123,6 +1132,28 @@
     "enrichedArtworkSource": "via {{source}}"
   },
   "explore": {
+    "mood": {
+      "all": "Tout",
+      "energy": "Énergie",
+      "relax": "Détente",
+      "focus": "Concentration",
+      "discovery": "Découverte",
+      "offline": "Connectez-vous à Internet pour explorer cette sélection.",
+      "noSources": "Activez une source de découverte externe existante pour explorer cette sélection.",
+      "empty": "Aucun enregistrement ne correspond à cette sélection.",
+      "failed": "La découverte externe est temporairement indisponible.",
+      "partial": "Certaines sources de découverte sont temporairement indisponibles.",
+      "retryLater": "Réessayez dans un instant",
+      "loading": "Chargement des recommandations externes",
+      "tagSource": "Tags ListenBrainz",
+      "indexSource": "Tags MusicBrainz",
+      "verifyAudio": "Audio vérifié au toucher",
+      "noBridge": "Lecture externe indisponible"
+    },
+    "mix": {
+      "play": "Lire le mix",
+      "libraryHint": "La lecture démarre les titres de la bibliothèque. Touchez un titre externe pour le lire."
+    },
     "sections": {
       "quickPicks": "Sélection rapide",
       "recentlyPlayed": "Écoutés récemment",
@@ -1138,6 +1169,7 @@
       "topArtists": "Meilleurs artistes",
       "recommendedForYou": "Recommandés pour vous",
       "libraryPicks": "Sélection de votre bibliothèque",
+      "collaborativeAttribution": "Choisi pour vous par ListenBrainz",
       "createdForYou": "Créés pour vous",
       "discoverMusic": "Découvrir de la musique",
       "fromYourLibrary": "Dans votre bibliothèque",
@@ -1146,13 +1178,16 @@
       "serverNowPlaying": "En écoute sur votre serveur",
       "lbSimilarForYou": "Parce que vous aimez {{artist}}",
       "localMix": "Votre mix",
+      "localMixLibraryActions": "Lecture et lecture aléatoire utilisent les titres de votre bibliothèque. Touchez un titre externe pour le lire.",
       "lbCreatedFor": {
         "dailyJams": "Jams quotidiens",
         "weeklyJams": "Jams hebdomadaires",
         "weeklyExploration": "Exploration hebdomadaire"
       },
       "continuePlaying": "Reprendre",
-      "setAside": "Mis de côté"
+      "setAside": "À réécouter",
+      "showMore": "Voir plus",
+      "showFewer": "Voir moins"
     },
     "empty": {
       "recentlyAdded": "Aucun album dans votre bibliothèque pour le moment",

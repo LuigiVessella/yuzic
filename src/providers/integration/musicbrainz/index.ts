@@ -65,6 +65,7 @@ export type MbRecording = {
   'artist-credit'?: MbTrack['artist-credit'];
   disambiguation?: string;
   video?: boolean;
+  tags?: { name: string; count: number }[];
   isrcs?: string[];
   releases?: { title?: string; 'release-group'?: MbReleaseGroup }[];
 };
@@ -208,6 +209,14 @@ export function createMusicbrainzClient(config: MusicbrainzConfig = {}) {
     return entry;
   }
 
+  async function searchRecordingsByTags(tags: readonly string[], operator: 'AND' | 'OR', signal: AbortSignal): Promise<MbRecording[]> {
+    if (!tags.length) return [];
+    const query = encodeURIComponent(tags.map(tag => `tag:"${tag.replace(/["\\]/g, '\\$&')}"`).join(` ${operator} `));
+    const data = await mb<{ recordings?: MbRecording[] }>(`/recording?query=${query}&limit=24&fmt=json`, signal);
+    if (!Array.isArray(data.recordings)) throw new Error('Invalid MusicBrainz recording search response');
+    return data.recordings;
+  }
+
   async function getRecording(mbid: string): Promise<MbRecording> {
     return mb<MbRecording>(`/recording/${encodeURIComponent(mbid)}?inc=artist-credits+releases&fmt=json`);
   }
@@ -251,6 +260,7 @@ export function createMusicbrainzClient(config: MusicbrainzConfig = {}) {
     searchReleaseGroup,
     searchReleaseGroupByTitle,
     searchRecordingByTitle,
+    searchRecordingsByTags,
     searchRecordingCredit,
     getRecording,
     getArtistWithReleases,
@@ -271,6 +281,7 @@ export const {
   searchReleaseGroup,
   searchReleaseGroupByTitle,
   searchRecordingByTitle,
+  searchRecordingsByTags,
   searchRecordingCredit,
   getRecording,
   getArtistWithReleases,

@@ -2,7 +2,9 @@
   "settings": {
     "title": "设置",
     "sections": {
-      "normal": "常规",
+      "normal": "收听与探索",
+      "accountsAndSources": "账户与来源",
+      "privacyPermissions": "隐私与授权",
       "advanced": "高级",
       "developerDiagnostics": "开发者诊断",
       "general": "通用",
@@ -449,8 +451,10 @@
       "connectionFailed": "连接失败。",
       "connectFailed": "无法连接至 ListenBrainz。",
       "disconnected": "已断开与 ListenBrainz 的连接。",
-      "metadataLookup": "身份解析",
-      "metadataLookupDescription": "使用已配置的账户通过 ListenBrainz 解析录音和艺人 ID。不会启用歌曲记录。",
+      "metadataLookup": "共享曲目信息以识别音乐",
+      "collaborative": "个性化协同推荐",
+      "collaborativeDescription": "使用你的 ListenBrainz 用户名获取符合你口味的推荐，并查询推荐录音的 ID。",
+      "metadataLookupDescription": "当应用无法验证所需 ID 时，使用账户令牌将曲名、艺人名和专辑名发送到 ListenBrainz。",
       "credentialsTitle": "凭据",
       "credentialsHelper": "来自 listenbrainz.org/profile 的用户名和令牌。",
       "scrobble": "记录播放",
@@ -1044,10 +1048,15 @@
     "preparing": "正在通过 SoulSync 准备 {{title}}",
     "previewUnavailable": "SoulSync 仅找到试听片段。",
     "playFailed": "无法通过 SoulSync 播放此曲目。",
+    "sourceAuthenticationRequired": "音频来源需要身份验证。",
+    "sourceTemporarilyUnavailable": "音频来源暂时不可用，请稍后重试。",
     "uncertainSource": "无法确认录音",
     "uncertainSourceBody": "SoulSync 找到了音频，但 Yuzic 无法确认是否与所选曲目一致。你可以播放，且不计入收听历史。",
     "playAnyway": "仍然播放",
-    "incompatibleSource": "SoulSync 返回了不同的录音。"
+    "incompatibleSource": "SoulSync 返回了不同的录音。",
+    "incompatibleSourceCooldown": "SoulSync 返回了不同的录音。请在两分钟后重试。",
+    "noMatch": "SoulSync 找不到匹配的录音。",
+    "audioUnavailable": "SoulSync 无法获取此录音的可播放音频。"
   },
   "search": {
     "title": "搜索",
@@ -1119,6 +1128,28 @@
     "enrichedArtworkSource": "来自 {{source}}"
   },
   "explore": {
+    "mood": {
+      "all": "全部",
+      "energy": "活力",
+      "relax": "放松",
+      "focus": "专注",
+      "discovery": "发现",
+      "offline": "连接互联网以探索此推荐。",
+      "noSources": "启用一个现有的外部发现来源以探索此推荐。",
+      "empty": "没有符合此选择的录音。",
+      "failed": "外部发现暂不可用。",
+      "partial": "部分发现来源暂不可用。",
+      "retryLater": "请稍后重试",
+      "loading": "正在加载外部推荐",
+      "tagSource": "ListenBrainz 标签",
+      "indexSource": "MusicBrainz 标签",
+      "verifyAudio": "点按时验证音源",
+      "noBridge": "外部播放不可用"
+    },
+    "mix": {
+      "play": "播放混音单",
+      "libraryHint": "播放按钮播放曲库歌曲。点击外部歌曲即可播放。"
+    },
     "sections": {
       "quickPicks": "快速选择",
       "recentlyPlayed": "最近播放",
@@ -1134,6 +1165,7 @@
       "topArtists": "热门艺术家",
       "recommendedForYou": "为你推荐",
       "libraryPicks": "资料库精选",
+      "collaborativeAttribution": "ListenBrainz 为你推荐",
       "createdForYou": "为你制作",
       "discoverMusic": "发现新音乐",
       "fromYourLibrary": "来自你的音乐库",
@@ -1142,13 +1174,16 @@
       "serverNowPlaying": "服务器上正在播放",
       "lbSimilarForYou": "因为你喜欢 {{artist}}",
       "localMix": "你的混音单",
+      "localMixLibraryActions": "播放和随机播放使用曲库中的歌曲。点按外部歌曲即可播放。",
       "lbCreatedFor": {
         "dailyJams": "每日金曲",
         "weeklyJams": "每周金曲",
         "weeklyExploration": "每周探索"
       },
       "continuePlaying": "继续播放",
-      "setAside": "许久未听"
+      "setAside": "再听一遍",
+      "showMore": "显示更多",
+      "showFewer": "显示更少"
     },
     "empty": {
       "recentlyAdded": "媒体库中暂无专辑",

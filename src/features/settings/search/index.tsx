@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import SettingsScreen from '../components/SettingsScreen';
 import SettingsCardHeader from '../components/SettingsCardHeader';
 import SettingsSelectCard from '../components/SettingsSelectCard';
+import SettingsDisclosure from '../components/SettingsDisclosure';
 import SourceUseList from '../sources/SourceUseList';
 import { selectSearchScope, setSearchScope, type SearchScope } from './state';
 
@@ -23,14 +24,16 @@ export default function SearchSettings() {
 
   return (
     <SettingsScreen title={t('settings.search.title')}>
-      <SettingsSelectCard
-        title={t('settings.search.scopeTitle')}
-        items={SCOPES.map(key => ({ key, label: t(`settings.search.scope.${key}`) }))}
-        isSelected={key => scope === key}
-        onSelect={key => dispatch(setSearchScope(key as SearchScope))}
-      />
       <SettingsCardHeader subtle title={t('settings.search.otherSources')} />
       <SourceUseList purpose="search" />
+      <SettingsDisclosure label={t('settings.sections.advanced')}>
+        <SettingsSelectCard
+          title={t('settings.search.scopeTitle')}
+          items={SCOPES.map(key => ({ key, label: t(`settings.search.scope.${key}`) }))}
+          isSelected={key => scope === key}
+          onSelect={key => dispatch(setSearchScope(key as SearchScope))}
+        />
+      </SettingsDisclosure>
     </SettingsScreen>
   );
 }

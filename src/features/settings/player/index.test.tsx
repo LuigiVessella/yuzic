@@ -5,7 +5,7 @@ import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 
 import PlayerSettings from './';
-import settingsPlaybackReducer from '@/features/settings/playback/state';
+import settingsPlaybackReducer, { setExternalAutoplayEnabled, setPreferredCodec } from '@/features/settings/playback/state';
 import serversReducer from '@/state/redux/slices/serversSlice';
 import audiomuseReducer from '@/state/redux/slices/audiomuseSlice';
 import settingsAppearanceReducer from '@/features/settings/appearance/state';
@@ -60,9 +60,13 @@ var mockClearCache = jest.fn();
 var mockStreamableCodecs: string[] = ['mp3'];
 var mockServerHasLoudness = true;
 var mockTranscodes = true;
+var mockBridge = false;
 /* eslint-enable no-var */
 
 import { notify } from '@/components/toast';
+jest.mock('@/features/external-streaming/useBridgeConnection', () => ({
+  useBridgeConnection: () => mockBridge ? { url: 'https://bridge.test' } : null,
+}));
 
 function makeStore() {
   return configureStore({
@@ -95,6 +99,7 @@ describe('PlayerSettings', () => {
     mockStreamableCodecs = ['mp3'];
     mockServerHasLoudness = true;
     mockTranscodes = true;
+    mockBridge = false;
     mockPush.mockClear();
     mockClearCache.mockClear();
     (notify.success as jest.Mock).mockClear();
@@ -122,9 +127,20 @@ describe('PlayerSettings', () => {
     expect(store.getState().settingsPlayback.resumeLongTracksEnabled).toBe(false);
   });
 
-  it('keeps external autoplay off by default and updates the experimental switch separately', async () => {
+  it('omits external autoplay without a Bridge and preserves access to revoke a prior opt-in', async () => {
     const store = makeStore();
+    const initial = await renderScreen(store);
+    expect(initial.queryByRole('switch', { name: 'settings.player.externalAutoplay' })).toBeNull();
+    await initial.unmount();
+    store.dispatch(setExternalAutoplayEnabled(true));
+    const view = await renderScreen(store);
+    await fireEvent(switchFor(view, 'settings.player.externalAutoplay'), 'valueChange', false);
     expect(store.getState().settingsPlayback.externalAutoplayEnabled).toBe(false);
+  });
+
+  it('offers the separate external autoplay choice with a Bridge configured', async () => {
+    mockBridge = true;
+    const store = makeStore();
     const view = await renderScreen(store);
     fireEvent(switchFor(view, 'settings.player.externalAutoplay'), 'valueChange', true);
     expect(store.getState().settingsPlayback.externalAutoplayEnabled).toBe(true);
@@ -170,6 +186,7 @@ describe('PlayerSettings', () => {
   it('hides the Opus switch when the active adapter does not stream Opus', async () => {
     mockStreamableCodecs = ['mp3'];
     const view = await renderScreen(makeStore());
+    await fireEvent.press(view.getByRole('button', { name: 'settings.sections.advanced' }));
 
     expect(view.queryByText('settings.player.opusCodec')).toBeNull();
   });
@@ -180,21 +197,22 @@ describe('PlayerSettings', () => {
     mockStreamableCodecs = ['mp3', 'opus'];
     mockPlatform = 'ios';
     const view = await renderScreen(makeStore());
+    await fireEvent.press(view.getByRole('button', { name: 'settings.sections.advanced' }));
 
     expect(view.queryByText('settings.player.opusCodec')).toBeNull();
   });
 
-  it('offers Opus, and selects it, when the adapter declares it', async () => {
+  it('preserves a stored Opus preference behind an accessible Advanced disclosure', async () => {
     mockStreamableCodecs = ['mp3', 'opus'];
     mockPlatform = 'android';
     const store = makeStore();
+    store.dispatch(setPreferredCodec('opus'));
     const view = await renderScreen(store);
-
-    expect(view.getByText('settings.player.opusCodec')).toBeTruthy();
-    const opusSwitch = view.getAllByRole('switch')[0];
-    fireEvent(opusSwitch, 'valueChange', true);
-
-    expect(store.getState().settingsPlayback.preferredCodec).toBe('opus');
+    expect(view.queryByText('settings.player.opusCodec')).toBeNull();
+    const advanced = view.getByRole('button', { name: 'settings.sections.advanced', expanded: false });
+    await fireEvent.press(advanced);
+    expect(view.getByRole('button', { name: 'settings.sections.advanced', expanded: true })).toBeTruthy();
+    expect(switchFor(view, 'settings.player.opusCodec').props.value).toBe(true);
   });
 
   it('opens the equalizer on its own screen rather than inline', async () => {
@@ -208,6 +226,7 @@ describe('PlayerSettings', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const view = await renderScreen(makeStore());
 
+    await fireEvent.press(view.getByRole('button', { name: 'settings.sections.advanced' }));
     fireEvent.press(view.getByText('settings.player.clearCache'));
 
     // Destructive, so it asks first and does nothing until the user agrees.
@@ -229,6 +248,7 @@ describe('PlayerSettings', () => {
     mockClearCache.mockImplementation(() => { throw new Error('backend gone'); });
     const view = await renderScreen(makeStore());
 
+    await fireEvent.press(view.getByRole('button', { name: 'settings.sections.advanced' }));
     fireEvent.press(view.getByText('settings.player.clearCache'));
     const buttons = alert.mock.calls[0][2] as { style?: string; onPress?: () => void }[];
     buttons.find(b => b.style === 'destructive')!.onPress!();

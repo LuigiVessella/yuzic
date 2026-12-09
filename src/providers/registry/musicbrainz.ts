@@ -8,6 +8,7 @@
  * `musicbrainzSource` already made for the same job.
  */
 import * as mb from '@/providers/integration/musicbrainz';
+import { settleCatalogueSearch } from './settleCatalogueSearch';
 import type { MusicbrainzClient } from '@/providers/integration/musicbrainz';
 import { mapAlbum as mapMbAlbum } from '@/providers/integration/musicbrainz/mapAlbum';
 import { mapArtist as mapMbArtist } from '@/providers/integration/musicbrainz/mapArtist';
@@ -61,12 +62,13 @@ export const musicbrainzProvider: IntegrationProvider = {
   auth: { tier: 'none' },
   capabilities: {
     'catalogue.search': async (query, kinds, signal) => {
-      const [recordings, artists, releaseGroups] = await Promise.all([
+      const { songs: recordings, artists, albums: releaseGroups, incomplete } = await settleCatalogueSearch(
         kinds.songs ? currentMusicbrainzClient().searchRecordingByTitle(query, 6, signal) : Promise.resolve([]),
         kinds.artists ? currentMusicbrainzClient().searchArtist(query, 4, signal) : Promise.resolve([]),
         kinds.albums ? currentMusicbrainzClient().searchReleaseGroupByTitle(query, 6, signal) : Promise.resolve([]),
-      ]);
+      );
       return {
+        incomplete,
         songs: recordings.map(dto => {
           const entity = mapRecording(dto);
           return { entity, subtitle: entity.artist.name };

@@ -29,6 +29,11 @@ export const selectListenBrainzAuthenticated = createSelector(
   (entry) => entry.isAuthenticated
 );
 
+export const selectCollaborativeUsername = createSelector(
+  [selectListenBrainzForActiveServer],
+  ({ username, collaborativeUsername }) => collaborativeUsername === username ? username.trim() : '',
+);
+
 export const selectListenBrainzMetadataLookupEnabled = createSelector(
   [selectListenBrainzForActiveServer],
   (entry) => entry.metadataLookupEnabled ?? false

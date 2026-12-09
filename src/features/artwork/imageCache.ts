@@ -42,8 +42,12 @@ export function markImageUrlSucceeded(uri: string) {
 }
 
 export function hasImageUrlFailed(uri: string | null | undefined): boolean {
+  return imageUrlRetryDelay(uri) > 0;
+}
+
+export function imageUrlRetryDelay(uri: string | null | undefined): number {
   const failedAt = uri ? failedImageUrls.get(uri) : undefined;
-  return failedAt !== undefined && Date.now() - failedAt < FAILED_URL_RETRY_MS;
+  return failedAt === undefined ? 0 : Math.max(0, failedAt + FAILED_URL_RETRY_MS - Date.now());
 }
 
 export function prefetchCovers(

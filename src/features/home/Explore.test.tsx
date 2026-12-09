@@ -5,7 +5,8 @@ import Explore from './Explore';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@react-navigation/native', () => ({ useScrollToTop: () => undefined }));
-jest.mock('@/features/theme/useTheme', () => ({ useTheme: () => ({ colors: { background: '#000', secondary: '#fff', subtext: '#aaa' } }) }));
+jest.mock('@/features/theme/useTheme', () => ({ useTheme: () => ({ colors: { background: '#000', secondary: '#fff', subtext: '#aaa', themeColor: '#f00' } }) }));
+jest.mock('@/features/theme/useRadius', () => ({ useRadius: () => ({ thumb: 4 }) }));
 jest.mock('@/features/theme/useIconSize', () => ({ useIconSize: () => ({ badge: 16 }) }));
 jest.mock('@/features/theme/useScrollClearance', () => ({ useScrollClearance: () => 24 }));
 jest.mock('@/features/connectivity/useIsOffline', () => ({ useIsOffline: () => false }));
@@ -34,9 +35,15 @@ jest.mock('@/features/home/hooks/useDailyLayout', () => ({
 // framing is under test, so each section is a stub.
 jest.mock('./components/QuickPicksSection', () => () => null);
 jest.mock('./components/RecentlyPlayed', () => () => null);
-jest.mock('./components/RecentlyAdded', () => () => null);
-jest.mock('./components/MostPlayedAlbums', () => () => null);
-jest.mock('./components/SetAsideAlbums', () => () => null);
+jest.mock('./components/LibraryAlbumShelf', () => () => null);
+jest.mock('./components/HomeMoodBar', () => () => null);
+jest.mock('./components/ContextDiscoveryFeed', () => () => null);
+jest.mock('./hooks/useHomeFeed', () => ({
+  useHomeFeed: ({ library }: { library: { type: string }[] }) => ({
+    selectedMood: 'all', charts: { data: [] }, chartArtists: { data: [] },
+    library: Object.fromEntries(library.map(section => [section.type, [{}]])),
+  }),
+}));
 jest.mock('./components/BecauseYouListenedSection', () => () => null);
 jest.mock('./components/TopArtistsSection', () => () => null);
 jest.mock('./components/ChartsSection', () => () => null);

@@ -2,7 +2,9 @@
   "settings": {
     "title": "Settings",
     "sections": {
-      "normal": "Normal",
+      "normal": "Listening and discovery",
+      "accountsAndSources": "Accounts and sources",
+      "privacyPermissions": "Privacy and permissions",
       "advanced": "Advanced",
       "developerDiagnostics": "Developer Diagnostics",
       "general": "General",
@@ -452,8 +454,10 @@
       "connectionFailed": "Connection failed.",
       "connectFailed": "Failed to connect to ListenBrainz.",
       "disconnected": "Disconnected from ListenBrainz.",
-      "metadataLookup": "Identity lookup",
-      "metadataLookupDescription": "Use the configured account to resolve recording and artist IDs with ListenBrainz. Does not enable scrobbling.",
+      "metadataLookup": "Share track details to identify music",
+      "collaborative": "Personal collaborative recommendations",
+      "collaborativeDescription": "Use your ListenBrainz username to fetch recommendations for your taste and look up their recording IDs.",
+      "metadataLookupDescription": "Use your account token to send the track, artist and album names to ListenBrainz when the app needs an ID it could not verify.",
       "scrobble": "Scrobble",
       "nowPlaying": "Now Playing",
       "discovery": "Discovery",
@@ -1048,10 +1052,15 @@
     "preparing": "Preparing {{title}} via SoulSync",
     "previewUnavailable": "SoulSync could only find a preview.",
     "playFailed": "Could not play this track via SoulSync.",
+    "sourceAuthenticationRequired": "The audio source requires authentication.",
+    "sourceTemporarilyUnavailable": "The audio source is temporarily unavailable. Try again later.",
     "uncertainSource": "Recording could not be confirmed",
     "uncertainSourceBody": "SoulSync found audio, but Yuzic could not confirm that it matches. You can listen without recording the play in your history.",
     "playAnyway": "Play anyway",
-    "incompatibleSource": "SoulSync returned a different recording."
+    "incompatibleSource": "SoulSync returned a different recording.",
+    "incompatibleSourceCooldown": "SoulSync returned a different recording. Try again in two minutes.",
+    "noMatch": "SoulSync couldn't find a matching recording.",
+    "audioUnavailable": "SoulSync couldn't get playable audio for this recording."
   },
   "search": {
     "title": "Search",
@@ -1130,6 +1139,28 @@
     }
   },
   "explore": {
+    "mood": {
+      "all": "All",
+      "energy": "Energy",
+      "relax": "Relax",
+      "focus": "Focus",
+      "discovery": "Discovery",
+      "offline": "Connect to the internet to explore this selection.",
+      "noSources": "Enable an existing external discovery source to explore this selection.",
+      "empty": "No recordings matched this selection.",
+      "failed": "External discovery is temporarily unavailable.",
+      "partial": "Some discovery sources are temporarily unavailable.",
+      "retryLater": "Try again in a moment",
+      "loading": "Loading external recommendations",
+      "tagSource": "ListenBrainz tags",
+      "indexSource": "MusicBrainz tags",
+      "verifyAudio": "Audio checked on tap",
+      "noBridge": "External playback unavailable"
+    },
+    "mix": {
+      "play": "Play mix",
+      "libraryHint": "Play starts the library tracks. Tap an external track to play it."
+    },
     "sections": {
       "quickPicks": "Quick picks",
       "recentlyPlayed": "Recents",
@@ -1145,6 +1176,7 @@
       "topArtists": "Top artists",
       "recommendedForYou": "Recommended for you",
       "libraryPicks": "From your library",
+      "collaborativeAttribution": "Picked for you by ListenBrainz",
       "createdForYou": "Created for you",
       "discoverMusic": "Discover music",
       "fromYourLibrary": "From your library",
@@ -1153,13 +1185,16 @@
       "serverNowPlaying": "Playing on your server",
       "lbSimilarForYou": "Because you like {{artist}}",
       "localMix": "Your Mix",
+      "localMixLibraryActions": "Play and Shuffle use tracks from your library. Tap an external track to play it.",
       "lbCreatedFor": {
         "dailyJams": "Daily Jams",
         "weeklyJams": "Weekly Jams",
         "weeklyExploration": "Weekly Exploration"
       },
       "continuePlaying": "Pick back up",
-      "setAside": "Set aside"
+      "setAside": "Rediscover",
+      "showMore": "Show more",
+      "showFewer": "Show fewer"
     },
     "empty": {
       "recentlyAdded": "No albums in your library yet",

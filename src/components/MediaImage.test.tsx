@@ -49,6 +49,14 @@ it('resolves an album fallback whose missing cover names the album', async () =>
   expect(view.getByTestId(album.url)).toBeTruthy();
 });
 
+it('keeps initials in the library fallback and uses a neutral surface for editorial Home art', async () => {
+  const missing: CoverSource = { kind: 'none', subject: { kind: 'album', title: 'Serenade', artistName: 'Guè' } };
+  const view = await render(<MediaImage cover={missing} size="thumb" />);
+  expect(view.getByText('S', { includeHiddenElements: true })).toBeTruthy();
+  await view.rerender(<MediaImage cover={missing} size="thumb" neutralFallback />);
+  expect(view.queryByText('S', { includeHiddenElements: true })).toBeNull();
+});
+
 it('updates an already mounted tile when another surface recovers its image', async () => {
   const track = { kind: 'url', url: 'https://example.test/recovered-track.jpg' } as const;
   const view = await render(<MediaImage cover={track} fallbackCover={album} size="thumb" />);
@@ -63,4 +71,20 @@ it('stops at a placeholder if track and album reference the same failed image', 
   const view = await render(<MediaImage cover={track} fallbackCover={track} size="thumb" />);
   await act(async () => view.getByTestId(track.url).props.onTouchEnd());
   expect(view.queryByTestId(track.url)).toBeNull();
+});
+
+it('retries a mounted image once after the failed URL backoff', async () => {
+  jest.useFakeTimers();
+  try {
+    const track = { kind: 'url', url: 'https://example.test/retry-track.jpg' } as const;
+    const view = await render(<MediaImage cover={track} fallbackCover={album} size="thumb" />);
+    await act(async () => view.getByTestId(track.url).props.onTouchEnd());
+    expect(view.getByTestId(album.url)).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(30_000); });
+    await act(async () => view.getByTestId(track.url).props.onTouchEnd());
+    await act(async () => { jest.advanceTimersByTime(30_000); });
+    expect(view.queryByTestId(track.url)).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -13,7 +13,7 @@ import { leadArtistName, normalizeName } from '../identity/matching';
  */
 export type CoverSubject =
   | { kind: 'artist'; name: string; mbid?: string }
-  | { kind: 'recording'; mbid: string; artistName: string; albumTitle?: string }
+  | { kind: 'recording'; mbid: string; artistName: string; albumTitle?: string; cachedOnly?: true }
   /**
    * A radio station. Named by its stream URL first and its name second,
    * which is the order a station directory can actually match on: the URL is

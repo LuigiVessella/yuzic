@@ -1,4 +1,5 @@
 import type { Song } from '@/domain/entities/Song';
+import { missingCover } from '@/domain/entities/Cover';
 import type { MbRecording, MbReleaseGroup } from './index';
 import { integrationProvenance } from '@/domain/identity/Provenance';
 import { mapSong } from './mapSong';
@@ -22,5 +23,12 @@ export function mapRecording(recording: MbRecording): Song {
     recording: { id: recording.id },
     'artist-credit': recording['artist-credit'],
   }, { provenance, releaseGroup });
-  return groups.size === 1 ? song : { ...song, album: { ...song.album, title: '' } };
+  if (groups.size === 1) return song;
+  return {
+    ...song,
+    album: { ...song.album, title: '' },
+    cover: missingCover(recording.id
+      ? { kind: 'recording', mbid: recording.id, artistName: song.artist.name, cachedOnly: true }
+      : undefined),
+  };
 }

@@ -54,6 +54,7 @@ interface CatalogueSearchResults {
   songs: CatalogueSearchMatch<Song>[];
   artists: CatalogueSearchMatch<Artist>[];
   albums: CatalogueSearchMatch<Album>[];
+  incomplete?: boolean;
 }
 
 /**

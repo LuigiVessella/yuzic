@@ -1,22 +1,19 @@
 import React, { memo, useCallback, useMemo, useState } from 'react';
-import { View, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
-import { useSelector } from 'react-redux';
+import { View, StyleSheet, ScrollView } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { selectAlbumLastPlayedAt, selectPlaylistLastPlayedAt } from '@/state/redux/selectors/statsSelectors';
-import { useCatalogStore } from '@/features/library/useCatalogStore';
 import MediaTile from '../MediaTile';
 import SectionShelfHeader from '../SectionShelfHeader';
 import { SHELF_INSET, shelfItemWidth } from '@/features/layout/shelf';
 import { useTranslation } from 'react-i18next';
 import { usePrefetchCovers } from '@/features/library/usePrefetchCovers';
-import type { Album } from '@/domain/entities/Album';
-import { playlistSongCount, type Playlist } from '@/domain/entities/Playlist';
+import { playlistSongCount } from '@/domain/entities/Playlist';
 import AlbumOptions from '@/components/options/AlbumOptions';
 import PlaylistOptions from '@/components/options/PlaylistOptions';
 import { useSheetRef } from '@/components/useSheetRef';
 import { spacing } from '@/constants/design';
 import { useRadius } from '@/features/theme/useRadius';
-import { useStableList } from '@/features/home/hooks/useStableList';
+import { useWindowLayout } from '@/features/layout/useWindowLayout';
+import type { RecentHomeItem } from '../../homeFeed';
 
 // The shelf's own inset has to be the shared one: its heading comes from
 // SectionShelfHeader, which is inset with every other shelf on the screen.
@@ -24,8 +21,6 @@ const H_PADDING = SHELF_INSET;
 /** Tighter than the other shelves on purpose — this one draws three across. */
 const GAP = spacing.controlGap;
 const VISIBLE_ITEMS = 3.2;
-const MAX_ITEMS = 12;
-const MIN_ITEMS = 1;
 
 /**
  * Its own density, the shared rule.
@@ -39,12 +34,8 @@ const MIN_ITEMS = 1;
 const getItemWidth = (width: number) =>
   shelfItemWidth(width, { visible: VISIBLE_ITEMS, gap: GAP });
 
-type RecentItem =
-  | { kind: 'album'; data: Album; ts: number }
-  | { kind: 'playlist'; data: Playlist; ts: number };
-
 type TileProps = {
-  item: RecentItem;
+  item: RecentHomeItem;
   itemWidth: number;
 };
 
@@ -58,7 +49,7 @@ type TileProps = {
 const sameTile = (prev: TileProps, next: TileProps) =>
   prev.itemWidth === next.itemWidth && sameRecentItem(prev.item, next.item);
 
-const sameRecentItem = (a: RecentItem, b: RecentItem) => a.kind === b.kind && a.data === b.data;
+const sameRecentItem = (a: RecentHomeItem, b: RecentHomeItem) => a.kind === b.kind && a.data === b.data;
 
 const RecentTile = memo(function RecentTile({ item, itemWidth }: TileProps) {
   const { t } = useTranslation();
@@ -114,40 +105,11 @@ const RecentTile = memo(function RecentTile({ item, itemWidth }: TileProps) {
   );
 }, sameTile);
 
-export default function RecentlyPlayed() {
+export default function RecentlyPlayed({ items }: { items: RecentHomeItem[] }) {
   const { t } = useTranslation();
   const navigation = useNavigation<any>();
-  const { width } = useWindowDimensions();
+  const { width } = useWindowLayout();
   const itemWidth = getItemWidth(width);
-
-  const albumLastPlayedAt = useSelector(selectAlbumLastPlayedAt);
-  const playlistLastPlayedAt = useSelector(selectPlaylistLastPlayedAt);
-  const { albumByNativeId, playlistByNativeId } = useCatalogStore();
-
-  // Stable while the same albums and playlists are listed in the same order;
-  // see `useStableList`.
-  const items = useStableList(useMemo<RecentItem[]>(() => {
-    // `selectAlbumLastPlayedAt`/`selectPlaylistLastPlayedAt` key by the
-    // origin's own id (see `useScrobbling`'s `incrementPlay` dispatch), so
-    // these look albums/playlists up by `nativeId`, not `localId`. Both come
-    // from the store, which indexes the catalog once for the app rather than
-    // once per render of this shelf.
-    const result: RecentItem[] = [];
-
-    for (const [id, ts] of Object.entries(albumLastPlayedAt)) {
-      if (ts <= 0) continue;
-      const album = albumByNativeId.get(id);
-      if (album) result.push({ kind: 'album', data: album, ts });
-    }
-
-    for (const [id, ts] of Object.entries(playlistLastPlayedAt)) {
-      if (ts <= 0) continue;
-      const playlist = playlistByNativeId.get(id);
-      if (playlist) result.push({ kind: 'playlist', data: playlist, ts });
-    }
-
-    return result.sort((a, b) => b.ts - a.ts).slice(0, MAX_ITEMS);
-  }, [albumLastPlayedAt, playlistLastPlayedAt, albumByNativeId, playlistByNativeId]), sameRecentItem);
 
   const coversToPrefetch = useMemo(() => items.map(i => i.data.cover), [items]);
   usePrefetchCovers(coversToPrefetch, 'grid');
@@ -165,7 +127,7 @@ export default function RecentlyPlayed() {
   );
 
   // Hide the section entirely until there's play history to surface.
-  if (items.length < MIN_ITEMS) return null;
+  if (!items.length) return null;
 
   return (
     <View style={styles.container}>

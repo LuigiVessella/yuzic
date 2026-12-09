@@ -18,4 +18,13 @@ export interface RecommendationCandidate {
   rank: number;
   score?: number;
   libraryMatch?: LocalId;
+  metadataTags?: readonly { name: string; count: number; scope: 'recording' | 'release_group' | 'artist' }[];
+  contextEvidence?: {
+    tags: readonly string[];
+    operator: 'AND' | 'OR';
+    votes?: number;
+    popularity?: number;
+    source?: string;
+    relevance?: number;
+  };
 }

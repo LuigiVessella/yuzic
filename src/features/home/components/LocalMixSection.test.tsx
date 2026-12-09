@@ -3,7 +3,8 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 
-import LocalMixSection from './LocalMixSection';
+import LocalMixHero from './LocalMixSection';
+import { useLocalMix } from '../hooks/useLocalMix';
 import { useApi } from '@/providers/registry/useApi';
 import { useServerReachable } from '@/features/connectivity/useServerReachable';
 
@@ -41,8 +42,11 @@ jest.mock('@/features/theme/useRadius', () => ({
 }));
 
 const mockPlaySongs = jest.fn();
+const mockPlayRecording = jest.fn();
+let mockCanPrepare = false;
 jest.mock('@/features/playback/PlayingContext', () => ({
-  usePlayingActions: () => ({ playSongInCollection: jest.fn(), playSongs: mockPlaySongs }),
+  usePlayingActions: () => ({ playSongs: mockPlaySongs, playRecording: mockPlayRecording }),
+  useBridgePlaybackControls: () => ({ canPrepare: mockCanPrepare }),
 }));
 
 jest.mock('@/features/entity-actions/SongActionSheetContext', () => ({
@@ -58,6 +62,8 @@ jest.mock('@/features/settings/sources/useSourceUse', () => ({
 }));
 
 jest.mock('@/components/options/SongOptions', () => 'SongOptions');
+jest.mock('@/components/MediaImage', () => ({ MediaImage: () => null }));
+jest.mock('@/features/theme/useIconSize', () => ({ useIconSize: () => ({ row: 18 }) }));
 jest.mock('@/features/song/useSongsById', () => ({
   useSongsById: () => mockSongsById,
 }));
@@ -112,9 +118,21 @@ jest.mock('@react-native-community/netinfo', () => ({
 // fetch/merge is the same pattern already covered elsewhere (queueProviders,
 // ServerRandomSection). Mocking `useQuery` keeps this synchronous.
 const mockUseQuery = jest.fn();
+const mockQueryClient = {};
 jest.mock('@tanstack/react-query', () => ({
   useQuery: (...args: unknown[]) => mockUseQuery(...args),
+  useQueryClient: () => mockQueryClient,
 }));
+jest.mock('@/features/recommendations/useRecommendationCandidates', () => ({
+  useRecommendationCandidates: () => ({ collectCollaborative: jest.fn() }),
+}));
+jest.mock('@/features/recommendations/useCollaborativeRecommendations', () => ({
+  useCollaborativeRecommendations: (_refresh: number, enabled: boolean) => ({
+    entries: enabled ? mockPersonalEntries : [],
+    pending: false,
+  }),
+}));
+jest.mock('@/features/listening/useListenerModel', () => ({ useListenerModel: () => ({ informed: false }) }));
 
 /** The library the local mix seeds from, keyed the way `useSongsById` keys it. */
 let mockSongsById = new Map<string, Song>();
@@ -122,7 +140,8 @@ let mockSongsById = new Map<string, Song>();
 const mockGetSimilarSongs = jest.fn();
 import type { Song } from '@/domain/entities/Song';
 import { makeLocalId } from '@/domain/identity/LocalId';
-import { serverProvenance } from '@/domain/identity/Provenance';
+import { integrationProvenance, serverProvenance } from '@/domain/identity/Provenance';
+import { recommendationFromSong, type RecommendationEntry } from '@/features/recommendations/rankRecommendations';
 
 jest.mock('@/providers/registry/useApi', () => ({
   useApi: jest.fn(),
@@ -160,9 +179,15 @@ function domainSong(nativeId: string, title: string, artistName: string): Song {
 }
 
 const sampleSimilarSong = domainSong('s1', 'Similar Song', 'Some Artist');
+let mockPersonalEntries: RecommendationEntry[] = [];
 
 /** What the local-mix query itself resolves to; set per test. */
 let similarQueryResult: { data: Song[] | undefined; isLoading: boolean } = { data: [], isLoading: false };
+
+function LocalMixSection({ sectionKey }: { sectionKey: string }) {
+  const { songs, isLoading } = useLocalMix();
+  return <LocalMixHero sectionKey={sectionKey} refreshKey={0} songs={songs} pending={isLoading} />;
+}
 
 function renderWithStore(
   ui: React.ReactElement,
@@ -203,6 +228,9 @@ describe('LocalMixSection', () => {
   beforeEach(() => {
     mockUseQuery.mockReset();
     mockPlaySongs.mockReset();
+    mockPlayRecording.mockReset();
+    mockPersonalEntries = [];
+    mockCanPrepare = false;
     mockGetSimilarSongs.mockReset();
     (useApi as jest.Mock).mockReturnValue({
       similar: { getSimilarSongs: mockGetSimilarSongs },
@@ -210,7 +238,7 @@ describe('LocalMixSection', () => {
     (useServerReachable as jest.Mock).mockReturnValue(true);
   });
 
-  it('seeds from play-stats and calls api.similar.getSimilarSongs (never an external service)', async () => {
+  it('seeds the library fallback from play-stats and server similarity', async () => {
     similarQueryResult = { data: [sampleSimilarSong], isLoading: false };
 
     const view = await renderWithStore(<LocalMixSection sectionKey="localMix" />);
@@ -284,8 +312,8 @@ describe('LocalMixSection', () => {
     fireEvent.press(view.getByTestId('row-Similar Song'));
 
     expect(mockPlaySongs).toHaveBeenCalledWith(
-      [expect.objectContaining({ title: 'Similar Song' })],
-      expect.objectContaining({ startIndex: 0, contextId: 'local-mix' }),
+      [expect.objectContaining({ title: 'Seed Song' }), expect.objectContaining({ title: 'Similar Song' })],
+      expect.objectContaining({ startIndex: 1, contextId: 'local-mix' }),
     );
   });
 
@@ -295,5 +323,32 @@ describe('LocalMixSection', () => {
     const view = await renderWithStore(<LocalMixSection sectionKey="localMix" />);
 
     expect(view.getByTestId('row-Similar Song').props.disabled).toBeFalsy();
+  });
+
+  it('opens external tracks individually and keeps library playback in the local mix queue', async () => {
+    similarQueryResult = { data: [sampleSimilarSong], isLoading: false };
+    const external = {
+      ...domainSong('personal', 'Personal Recording', 'Another Artist'),
+      provenance: integrationProvenance('listenbrainz'),
+    };
+    mockCanPrepare = true;
+    mockPersonalEntries = [recommendationFromSong(external, 'listenbrainz-collaborative', 0)];
+    const view = await renderWithStore(<LocalMixSection sectionKey="localMix" />);
+
+    fireEvent.press(view.getByTestId('row-Personal Recording'));
+    expect(mockPlayRecording).toHaveBeenCalledWith(external, 'discovery');
+    expect(mockPlaySongs).not.toHaveBeenCalled();
+
+    fireEvent.press(view.getByTestId('row-Similar Song'));
+    expect(mockPlaySongs).toHaveBeenCalledWith([expect.objectContaining({ title: 'Seed Song' }), sampleSimilarSong],
+      { startIndex: 1, contextId: 'local-mix' });
+    fireEvent.press(view.getByTestId('home-mix-play'));
+    expect(mockPlaySongs).toHaveBeenLastCalledWith([expect.objectContaining({ title: 'Seed Song' }), sampleSimilarSong],
+      { shuffle: false, contextId: 'local-mix' });
+
+    mockCanPrepare = false;
+    const fallback = await renderWithStore(<LocalMixSection sectionKey="localMix" />);
+    expect(fallback.queryByText('Personal Recording')).toBeNull();
+    expect(fallback.getByText('Similar Song')).toBeTruthy();
   });
 });

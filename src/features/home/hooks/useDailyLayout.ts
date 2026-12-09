@@ -127,14 +127,13 @@ export function useDailyLayout(refreshKey = 0): HomeLayout {
   // shelves keep Home changing day-to-day even for users with no outside
   // discovery configured; now-playing is opt-in visible when it has data.
   const server = useMemo<SectionConfig[]>(() => {
-    if (isOffline || !hasLibrary) return []
+    if (!hasLibrary) return []
+    const offlineMix: SectionConfig = { key: 'localMix', type: 'localMix' }
+    if (isOffline) return [offlineMix]
     return [
       { key: 'serverRandom', type: 'serverRandom' },
       { key: 'serverNowPlaying', type: 'serverNowPlaying' },
-      // Local-first daily mix: play-stats seed + server-native similarity,
-      // zero external calls — so it lives in the server tier alongside the
-      // other always-on shelves rather than behind an outside source's switch.
-      { key: 'localMix', type: 'localMix' },
+      offlineMix,
     ]
   }, [isOffline, hasLibrary])
 

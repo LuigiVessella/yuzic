@@ -1,20 +1,31 @@
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { useSelector } from 'react-redux';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { useApi } from '@/providers/registry/useApi';
 import { QueryKeys } from '@/state/query/queryKeys';
 import { useServerReachable } from '@/features/connectivity/useServerReachable';
 import { getDayKey, getDailySeed, seededShuffle } from '@/features/home/hooks/useDailyLayout';
 import { selectSongPlayCounts } from '@/state/redux/selectors/statsSelectors';
+import { selectActiveServerId } from '@/state/redux/selectors/serversSelectors';
 import { useSongsById } from '@/features/song/useSongsById';
 import type { Song } from '@/domain/entities/Song';
+import { useBridgePlaybackControls } from '@/features/playback/PlayingContext';
+import { useDownloadState } from '@/features/offline/DownloadContext';
+import { useListenerModel } from '@/features/listening/useListenerModel';
+import type { ListenerModel } from '@/features/listening/listenerModel';
+import { useCollaborativeRecommendations } from '@/features/recommendations/useCollaborativeRecommendations';
+import { useRecommendationCandidates } from '@/features/recommendations/useRecommendationCandidates';
+import { rankRecommendations, recommendationFromSong, type RecommendationEntry } from '@/features/recommendations/rankRecommendations';
 
 const SEED_POOL_SIZE = 20;
 const SEED_COUNT = 2;
 const LOCAL_MIX_MAX_TRACKS = 10;
+const LOCAL_MIX_POOL_SIZE = 30;
 
 type DailySeeds = { key: string; seeds: Song[] };
+const seedsByClient = new WeakMap<QueryClient, Map<string, DailySeeds>>();
+const MAX_SEED_SNAPSHOTS = 8;
 
 /**
  * Keep the day's seeds until there is a reason to pick again.
@@ -41,7 +52,7 @@ export function chooseDailySeeds(
     previous
     && previous.key === key
     && previous.seeds.length > 0
-    && previous.seeds.every(seed => songsById.has(seed.localId))
+    && previous.seeds.every(seed => songsById.get(seed.nativeId)?.localId === seed.localId)
   ) {
     return previous;
   }
@@ -49,19 +60,33 @@ export function chooseDailySeeds(
   return { key, seeds: candidates };
 }
 
+export function rankLocalMix(
+  batches: Song[][], seeds: Song[], collaborative: readonly RecommendationEntry[] = [], model?: ListenerModel,
+  limit = LOCAL_MIX_MAX_TRACKS,
+): Song[] {
+  const entries = batches.flatMap(batch => batch.map((song, rank) => recommendationFromSong(song, 'server', rank)));
+  const originals = new Map(batches.flat().map(song => [song.localId, song]));
+  return rankRecommendations([...entries, ...collaborative], {
+    exclude: seeds, limit, diversify: true, artistLimit: Infinity, model,
+  }).songs.map(song => originals.get(song.localId) ?? song);
+}
+
 /**
- * The device-local daily mix used by both Home and its complete screen.
- *
- * The request intentionally stays within the configured music server: local
- * play history chooses the seeds, then the server's existing similarity graph
- * supplies the songs. Keeping it here prevents the preview and full screen
- * from drifting into two differently generated "Your Mix" lists.
+ * The daily seed snapshot and query caches are shared by Home and its full
+ * screen. Only server similarity results enter the persisted local mix query.
  */
-export function useLocalMix(refreshKey = 0) {
+export function useLocalMix(refreshKey = 0, visible = true) {
   const api = useApi();
   const songsById = useSongsById();
   const playCounts = useSelector(selectSongPlayCounts);
+  const serverId = useSelector(selectActiveServerId);
+  const queryClient = useQueryClient();
   const serverReachable = useServerReachable();
+  const downloads = useDownloadState();
+  const model = useListenerModel('active-server');
+  const canPrepareExternal = useBridgePlaybackControls()?.canPrepare === true;
+  const { collectCollaborative } = useRecommendationCandidates();
+  const personal = useCollaborativeRecommendations(refreshKey, visible && canPrepareExternal, collectCollaborative);
   const dayKey = getDayKey();
 
   const candidateSeeds = useMemo<Song[]>(() => {
@@ -75,45 +100,57 @@ export function useLocalMix(refreshKey = 0) {
     return seededShuffle(played, getDailySeed(`${dayKey}:localMix:${refreshKey}`)).slice(0, SEED_COUNT);
   }, [dayKey, playCounts, refreshKey, songsById]);
 
-  // The day's seeds, held rather than re-picked on every play-count change —
-  // see `chooseDailySeeds`.
-  const chosen = useRef<DailySeeds | null>(null);
-  chosen.current = chooseDailySeeds(chosen.current, candidateSeeds, `${dayKey}:${refreshKey}`, songsById);
-  const seeds = chosen.current.seeds;
+  const seedKey = JSON.stringify([serverId, dayKey, refreshKey]);
+  const snapshots = seedsByClient.get(queryClient) ?? new Map<string, DailySeeds>();
+  const previous = snapshots.get(seedKey) ?? null;
+  const chosen = chooseDailySeeds(previous, candidateSeeds, seedKey, songsById);
+  if (chosen !== previous) {
+    snapshots.set(seedKey, chosen);
+    if (snapshots.size > MAX_SEED_SNAPSHOTS) snapshots.delete(snapshots.keys().next().value!);
+    seedsByClient.set(queryClient, snapshots);
+  }
+  const seeds = chosen.seeds;
 
   const hasSimilarity = typeof api.similar?.getSimilarSongs === 'function';
-  const enabled = hasSimilarity && serverReachable && seeds.length > 0;
+  const enabled = visible && hasSimilarity && serverReachable && seeds.length > 0;
 
   const query = useQuery<Song[]>({
     // The cache key is identity: the same seed reached from two servers is
     // two different mixes.
-    queryKey: [QueryKeys.LocalMix, dayKey, refreshKey, seeds.map(song => song.localId).join(',')],
+    queryKey: [QueryKeys.LocalMix, dayKey, refreshKey, seeds.map(song => song.localId).join(','), LOCAL_MIX_POOL_SIZE],
     queryFn: async () => {
       // Seeds are excluded from their own mix by identity, but asked for by
       // the id the server knows them under.
-      const seedIds = new Set(seeds.map(song => song.localId));
       const batches = await Promise.all(
         seeds.map(seed => api.similar.getSimilarSongs(seed.nativeId).catch(() => []))
       );
-      const seen = new Set<string>();
-      const mix: Song[] = [];
-      for (const batch of batches) {
-        for (const song of batch) {
-          if (seedIds.has(song.localId) || seen.has(song.localId)) continue;
-          seen.add(song.localId);
-          mix.push(song);
-        }
-      }
-      return mix.slice(0, LOCAL_MIX_MAX_TRACKS);
+      return rankLocalMix(batches, seeds, [], undefined, LOCAL_MIX_POOL_SIZE);
     },
     enabled,
     staleTime: 1000 * 60 * 60 * 6,
   });
 
-  const songs = useMemo(() => query.data ?? [], [query.data]);
+  const { isTrackDownloaded, downloadedTrackCount } = downloads;
+  const candidates = useMemo(() => {
+    const local = query.data ?? [];
+    const canPlayLibrarySong = (song: Song) => serverReachable || isTrackDownloaded(song.localId);
+    const playable = local.filter(canPlayLibrarySong);
+    const collaborative = personal.entries.filter(({ song }) =>
+      song.provenance.origin === 'server' ? canPlayLibrarySong(song) : canPrepareExternal
+    );
+    if (!playable.length && !collaborative.length) return playable;
+    const discovered = collaborative.length ? rankLocalMix([playable], seeds, collaborative, model, LOCAL_MIX_POOL_SIZE) : playable;
+    // Recent daily favourites anchor this listening mix. Recommended uses
+    // those songs as expansion seeds and excludes them from its own results.
+    return [...seeds.filter(canPlayLibrarySong), ...discovered].slice(0, LOCAL_MIX_POOL_SIZE);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- downloads may finish while the provider is unreachable
+  }, [canPrepareExternal, downloadedTrackCount, isTrackDownloaded, model, personal.entries, query.data, seeds, serverReachable]);
+  const songs = useMemo(() => candidates.slice(0, LOCAL_MIX_MAX_TRACKS), [candidates]);
+  const pending = (enabled && query.isFetching) || personal.pending;
+  const isLoading = !songs.length && ((enabled && query.isLoading) || personal.pending);
   return {
-    songs,
-    isLoading: enabled && query.isLoading,
-    hasContent: enabled && (query.isLoading || songs.length > 0),
+    songs, candidates, pending,
+    isLoading,
+    hasContent: isLoading || songs.length > 0,
   };
 }

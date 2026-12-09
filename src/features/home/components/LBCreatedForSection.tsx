@@ -67,14 +67,21 @@ export default function LBCreatedForSection({ sectionKey, mixType, refreshKey = 
 
   const query = useQuery({
     queryKey: [QueryKeys.LbCreatedForPlaylists, username || '', refreshKey],
-    queryFn: () => fetchMadeForYouMixes(username),
+    queryFn: ({ signal }) => fetchMadeForYouMixes(username, signal),
     select: mixes => mixes.find(mix => mix.mixType === mixType)?.tracks ?? [],
     enabled,
-    staleTime: 1000 * 60 * 60 * 6,
+    staleTime: query => query.state.data?.length ? 6 * 60 * 60_000 : 5 * 60_000,
     networkMode: 'online',
   });
 
-  const data = useMemo(() => (query.data ?? []).slice(0, MAX_TRACKS).map(preferLocalSong), [query.data, preferLocalSong]);
+  const data = useMemo(() => {
+    const seen = new Set<Song['localId']>();
+    return (enabled ? query.data ?? [] : []).map(preferLocalSong).filter(song => {
+      if (seen.has(song.localId)) return false;
+      seen.add(song.localId);
+      return true;
+    }).slice(0, MAX_TRACKS);
+  }, [enabled, query.data, preferLocalSong]);
   const playable = useMemo(() => data.filter(song => song.provenance.origin === 'server'), [data]);
   const isLoading = enabled && query.isLoading;
   const hasContent = isLoading || data.length > 0;

@@ -19,6 +19,8 @@ import {
 } from '@/features/home/constants';
 import { getSectionItemWidth } from './sectionStyles';
 import OptionsTile from './OptionsTile';
+import Touchable from '@/components/Touchable';
+import { MediaImage } from '@/components/MediaImage';
 import { spacing, typography } from '@/constants/design';
 
 type Entry = { song: Song; positionMs: number };
@@ -105,22 +107,49 @@ export default function ContinuePlayingSection() {
 
   if (entries.length === 0) return null;
 
+  // The most-recently-paused track leads as a featured "pick back up" card —
+  // the personal listening is the protagonist of Home, not one tile among ten.
+  // The thin bar is the saved resume position over the track's own length, read
+  // from the local bookmark map; it informs, it does not control playback.
+  const [featured, ...rest] = entries;
+  const featuredDurationMs = featured.song.durationSeconds * 1000;
+  const resumePct = featuredDurationMs > 0
+    ? Math.min(100, Math.max(0, (featured.positionMs / featuredDurationMs) * 100))
+    : 0;
+
   return (
     <View style={styles.container}>
       <Text style={[styles.title, { color: colors.secondary }]}>
         {t('explore.sections.continuePlaying')}
       </Text>
-      <FlashList
-        horizontal
-        data={entries}
-        keyExtractor={(e) => e.song.localId}
-        overrideItemLayout={(layout) => { (layout as { size?: number }).size = itemSize; }}
-        showsHorizontalScrollIndicator={false}
-        decelerationRate="fast"
-        contentContainerStyle={{ paddingHorizontal: H_PADDING }}
-        ItemSeparatorComponent={() => <View style={{ width: SECTION_GRID_GAP }} />}
-        renderItem={renderEntry}
-      />
+      <Touchable
+        accessibilityRole="button"
+        accessibilityLabel={t('a11y.rows.titleAndSubtitle', { title: featured.song.title, subtitle: featured.song.artist.name })}
+        onPress={() => handlePress(featured)}
+        style={[styles.hero, { backgroundColor: colors.card, borderRadius: rad.card }]}
+      >
+        <MediaImage cover={featured.song.cover} size="thumb" style={[styles.heroArt, { borderRadius: rad.thumb }]} />
+        <View style={styles.heroBody}>
+          <Text numberOfLines={2} style={[styles.heroTitle, { color: colors.secondary }]}>{featured.song.title}</Text>
+          <Text numberOfLines={1} style={[styles.heroSubtitle, { color: colors.subtext }]}>{featured.song.artist.name}</Text>
+          <View style={[styles.track, { backgroundColor: colors.muted, borderRadius: rad.pill }]}>
+            <View style={[styles.fill, { backgroundColor: colors.themeColor, borderRadius: rad.pill, width: `${resumePct}%` }]} />
+          </View>
+        </View>
+      </Touchable>
+      {rest.length > 0 && (
+        <FlashList
+          horizontal
+          data={rest}
+          keyExtractor={(e) => e.song.localId}
+          overrideItemLayout={(layout) => { (layout as { size?: number }).size = itemSize; }}
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          contentContainerStyle={{ paddingHorizontal: H_PADDING }}
+          ItemSeparatorComponent={() => <View style={{ width: SECTION_GRID_GAP }} />}
+          renderItem={renderEntry}
+        />
+      )}
     </View>
   );
 }
@@ -128,4 +157,18 @@ export default function ContinuePlayingSection() {
 const styles = StyleSheet.create({
   container: { paddingTop: spacing.md, paddingBottom: spacing.sm },
   title: { ...typography.sectionTitle, marginBottom: spacing.md, marginLeft: H_PADDING },
+  hero: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginHorizontal: H_PADDING,
+    marginBottom: spacing.md,
+    padding: spacing.md,
+  },
+  heroArt: { width: 88, height: 88 },
+  heroBody: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  heroTitle: { ...typography.rowTitle, fontWeight: '600' },
+  heroSubtitle: { ...typography.caption },
+  track: { height: 3, marginTop: spacing.xs, overflow: 'hidden' },
+  fill: { height: 3 },
 });

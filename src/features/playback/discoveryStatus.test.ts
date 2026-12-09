@@ -28,3 +28,25 @@ it('keeps failure telemetry scoped to an individual batch', () => {
   expect(first.limitation()).toBe('temporarily-unavailable');
   expect(second.limitation()).toBeUndefined();
 });
+
+// TASK A1 §7: "identity unresolved" must name the *residual* blocker, not shadow
+// a source that is simply off or unconsented. A disabled authorized source wins.
+it('reports a disabled external catalog rather than an unresolved identity', () => {
+  const batch = observeDiscoveryBatch(jest.fn());
+  batch.observe('discovery-limited', { reason: 'identity-unresolved' });
+  batch.observe('seed-availability', { externalAutoplay: false });
+  expect(batch.limitation()).toBe('external-disabled');
+});
+
+it('reports a disabled discovery source rather than an unresolved identity', () => {
+  const batch = observeDiscoveryBatch(jest.fn());
+  batch.observe('discovery-limited', { reason: 'identity-unresolved' });
+  batch.observe('discovery-limited', { reason: 'source-disabled' });
+  expect(batch.limitation()).toBe('source-disabled');
+});
+
+it('still reports an unresolved identity when it is the only residual blocker', () => {
+  const batch = observeDiscoveryBatch(jest.fn());
+  batch.observe('discovery-limited', { reason: 'identity-unresolved' });
+  expect(batch.limitation()).toBe('identity-unresolved');
+});

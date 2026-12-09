@@ -1,13 +1,14 @@
 import { spacing, typography } from '@/constants/design';
 import { useIconSize } from '@/features/theme/useIconSize';
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { StyleSheet, ScrollView, RefreshControl } from 'react-native'
+import { StyleSheet, ScrollView, View, RefreshControl } from 'react-native'
 import { Text } from '@/components/Text'
 import { CloudOff } from 'lucide-react-native'
 import { useScrollToTop } from '@react-navigation/native'
 import { useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '@/features/theme/useTheme'
+import { useRadius } from '@/features/theme/useRadius'
 import { useDailyLayout } from '@/features/home/hooks/useDailyLayout'
 import { customizeHomeSections } from '@/features/home/homeLayout'
 import { useIsOffline } from '@/features/connectivity/useIsOffline'
@@ -19,9 +20,9 @@ import { HOME_SOURCE_TIERS, CATALOGUE_HOME_USE, refreshCatalogueDiscovery } from
 
 import QuickPicksSection from './components/QuickPicksSection'
 import RecentlyPlayed from './components/RecentlyPlayed'
-import RecentlyAdded from './components/RecentlyAdded'
-import MostPlayedAlbums from './components/MostPlayedAlbums'
-import SetAsideAlbums from './components/SetAsideAlbums'
+import LibraryAlbumShelf from './components/LibraryAlbumShelf'
+import HomeMoodBar from './components/HomeMoodBar'
+import ContextDiscoveryFeed from './components/ContextDiscoveryFeed'
 import BecauseYouListenedSection from './components/BecauseYouListenedSection'
 import TopArtistsSection from './components/TopArtistsSection'
 import ChartsSection from './components/ChartsSection'
@@ -41,37 +42,37 @@ import { RefreshSettler } from './components/RefreshSettler'
 import { useApi } from '@/providers/registry/useApi'
 import type { SectionConfig } from '@/features/home/homeLayout'
 import { useScrollClearance } from '@/features/theme/useScrollClearance'
+import { useHomeFeed } from './hooks/useHomeFeed'
+import type { DiscoveryContext } from '@/providers/registry/contextDiscovery'
 
-function renderSection(config: SectionConfig, refreshKey: number) {
+function renderSection(config: SectionConfig, refreshKey: number, feed: ReturnType<typeof useHomeFeed>) {
   switch (config.type) {
     case 'quickPicks':
-      return <QuickPicksSection key={config.key} refreshKey={refreshKey} />
+      return <QuickPicksSection key={config.key} picks={feed.quick} />
     case 'recentlyPlayed':
-      return <RecentlyPlayed key={config.key} />
+      return <RecentlyPlayed key={config.key} items={feed.recent} />
     case 'continuePlaying':
       return <ContinuePlayingSection key={config.key} />
     case 'recentlyAdded':
-      return <RecentlyAdded key={config.key} />
     case 'mostPlayed':
-      return <MostPlayedAlbums key={config.key} />
     case 'setAside':
-      return <SetAsideAlbums key={config.key} />
+      return <LibraryAlbumShelf key={config.key} kind={config.type} albums={feed.library[config.type]} />
     case 'charts':
-      return <ChartsSection key={config.key} refreshKey={refreshKey} />
+      return <ChartsSection key={config.key} {...feed.charts} />
     case 'topArtists':
-      return <TopArtistsSection key={config.key} refreshKey={refreshKey} />
+      return <TopArtistsSection key={config.key} {...feed.chartArtists} />
     case 'becauseYouListened':
       return <BecauseYouListenedSection key={config.key} artistName={config.artistName!} refreshKey={refreshKey} />
     case 'genre':
       return <GenreSection key={config.key} genre={config.genre!} refreshKey={refreshKey} />
     case 'serverRandom':
-      return <ServerRandomSection key={config.key} sectionKey={config.key} refreshKey={refreshKey} />
+      return <ServerRandomSection key={config.key} sectionKey={config.key} {...feed.random} />
     case 'serverNowPlaying':
       return <ServerNowPlayingSection key={config.key} sectionKey={config.key} />
     case 'localMix':
-      return <LocalMixSection key={config.key} sectionKey={config.key} refreshKey={refreshKey} />
+      return <LocalMixSection key={config.key} sectionKey={config.key} refreshKey={refreshKey} songs={feed.mix} pending={feed.mixPending} />
     case 'lbSimilarArtistsForYou':
-      return <LBSimilarForYouSection key={config.key} sectionKey={config.key} artistNames={config.artistNames ?? [config.artistName!]} refreshKey={refreshKey} />
+      return <LBSimilarForYouSection key={config.key} sectionKey={config.key} {...feed.similar} />
     case 'lbCreatedFor':
       return <LBCreatedForSection key={config.key} sectionKey={config.key} mixType={config.mixType!} refreshKey={refreshKey} />
     default:
@@ -91,7 +92,9 @@ export default function Home() {
   useScrollToTop(scrollRef)
 
   const { colors } = useTheme()
+  const rad = useRadius()
   const [refreshKey, setRefreshKey] = useState(0)
+  const [mood, setMood] = useState<'all' | DiscoveryContext>('all')
   const { resume, library, server, sources } = useDailyLayout(refreshKey)
   const isOffline = useIsOffline()
   // The stronger signal, for the banner only: the shelves below are outside
@@ -142,41 +145,46 @@ export default function Home() {
     setRefreshKey(k => k + 1)
   }, [isOffline, sourceUses])
 
-  const resumeElements = useMemo(
-    () => visibleResume.map(config => renderSection(config, refreshKey)),
-    [visibleResume, refreshKey]
-  )
-  const libraryElements = useMemo(
-    () => visibleLibrary.map(config => renderSection(config, refreshKey)),
-    [visibleLibrary, refreshKey]
-  )
-
   const { mixes, discoveries, activity } = useMemo(() => {
     const byUse = HOME_SOURCE_TIERS.flatMap(tier =>
       !isOffline && sourceUses?.[`${tier.source}.homeShelves`] ? visibleSources[tier.source] ?? [] : []);
     const serverSections = api.discovery && homeServerEnabled ? visibleServer : [];
-    const mixes = [...serverSections.filter(config => config.type === 'localMix'), ...byUse.filter(config => config.type === 'lbCreatedFor')];
+    const localMix = homeServerEnabled ? visibleServer.filter(config => config.type === 'localMix') : [];
+    const mixes = [...localMix, ...byUse.filter(config => config.type === 'lbCreatedFor')];
     const artistShelf = byUse.find(config => config.type === 'lbSimilarArtistsForYou') ??
       byUse.find(config => config.type === 'topArtists');
     const albumShelf = byUse.find(config => config.type === 'charts') ?? serverSections.find(config => config.type === 'serverRandom');
     const discoveries = [artistShelf, albumShelf].flatMap(shelf => shelf ? [shelf] : []);
     return { mixes, discoveries, activity: serverSections.filter(config => config.type === 'serverNowPlaying') };
   }, [api.discovery, homeServerEnabled, isOffline, sourceUses, visibleServer, visibleSources]);
+  const feed = useHomeFeed({
+    refreshKey, online: !isOffline, resume: visibleResume, library: visibleLibrary, discoveries,
+    recommended: homeVisibility.unifiedRecommendations !== false,
+    mix: mixes.some(config => config.type === 'localMix'),
+  })
+  const visibleDiscoveries = discoveries.filter(config => {
+    if (config.type === 'charts') return feed.charts.isLoading || feed.charts.data.length > 0;
+    if (config.type === 'topArtists') return feed.chartArtists.isLoading || feed.chartArtists.data.length > 0;
+    return true;
+  })
 
   const sectionGroup = (configs: SectionConfig[], title: string) => configs.length > 0 && (
     <SourceGroup
       sectionKeys={configs.map(config => config.key)}
       header={<Text accessibilityRole="header" style={[styles.groupHeading, { color: colors.subtext }]}>{t(title)}</Text>}
     >
-      {configs.map(config => renderSection(config, refreshKey))}
+      {configs.map(config => renderSection(config, refreshKey, feed))}
     </SourceGroup>
   );
 
-  return (
+  const generalFeed = (
     <ScrollView
       ref={scrollRef}
       // Transparent over the theme's background image, which HomeScreen draws behind it.
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: colors.background }, mood !== 'all' && styles.inactive]}
+      pointerEvents={mood === 'all' ? 'auto' : 'none'}
+      accessibilityElementsHidden={mood !== 'all'}
+      importantForAccessibility={mood === 'all' ? 'auto' : 'no-hide-descendants'}
       contentContainerStyle={[styles.content, { paddingBottom: scrollClearance }]}
       showsVerticalScrollIndicator={false}
       refreshControl={
@@ -207,32 +215,49 @@ export default function Home() {
       <ResumeQueueBanner />
       <DownloadsInProgressBanner />
 
-      {resumeElements}
-      {homeVisibility.unifiedRecommendations !== false && <DiscoveryRecommendationsSection refreshKey={refreshKey} online={!isOffline} />}
-      {sectionGroup(mixes, 'explore.sections.createdForYou')}
-      {sectionGroup(discoveries, 'explore.sections.discoverMusic')}
+      {visibleResume.map(config => renderSection(config, refreshKey, feed))}
+      {homeVisibility.unifiedRecommendations !== false && (
+        <DiscoveryRecommendationsSection songs={feed.recommended} pending={feed.recommendationsPending}
+          personalized={feed.personalized} sourcesBySong={feed.sourcesBySong} />
+      )}
+      {mixes.filter(config => config.type === 'localMix').map(config => renderSection(config, refreshKey, feed))}
+      {sectionGroup(mixes.filter(config => config.type === 'lbCreatedFor'), 'explore.sections.createdForYou')}
+      {sectionGroup(visibleDiscoveries, 'explore.sections.discoverMusic')}
 
-      {visibleLibrary.length > 0 && (
+      {Object.values(feed.library).some(items => items.length > 0) && (
         <>
-          <Text
-            accessibilityRole="header"
-            style={[styles.groupHeading, { color: colors.subtext }]}
-          >
-            {t('explore.sections.fromYourLibrary')}
-          </Text>
-          {libraryElements}
+          <View style={styles.libraryRow}>
+            <View style={[styles.accentTick, { backgroundColor: colors.themeColor, borderRadius: rad.thumb }]} />
+            <Text
+              accessibilityRole="header"
+              style={[styles.libraryText, { color: colors.subtext }]}
+            >
+              {t('explore.sections.fromYourLibrary')}
+            </Text>
+          </View>
+          {visibleLibrary.map(config => renderSection(config, refreshKey, feed))}
         </>
       )}
 
-      {activity.map(config => renderSection(config, refreshKey))}
+      {activity.map(config => renderSection(config, refreshKey, feed))}
     </ScrollView>
+  );
+  return (
+    <View style={styles.container}>
+      <HomeMoodBar value={mood} onChange={setMood} />
+      <View style={styles.container}>
+        {generalFeed}
+        {mood !== 'all' && <ContextDiscoveryFeed key={mood} context={mood} online={!isOffline} />}
+      </View>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  inactive: { opacity: 0 },
   content: {
-    paddingTop: spacing.md,
+    paddingTop: spacing.xs,
   },
   // The same inset Library's banner takes, so the two tabs put it in the
   // same place rather than each finding its own.
@@ -247,7 +272,19 @@ const styles = StyleSheet.create({
   groupHeading: {
     ...typography.label,
     paddingHorizontal: spacing.page,
-    paddingTop: spacing.lg,
+    paddingTop: spacing.section,
     paddingBottom: spacing.xs,
   },
+  // The personal tier carries the accent tick; discovery groups stay plain, so
+  // "what is yours" and "what we suggest" read at different visual weights.
+  libraryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.page,
+    paddingTop: spacing.section,
+    paddingBottom: spacing.xs,
+  },
+  accentTick: { width: 3, height: 14 },
+  libraryText: { ...typography.label },
 })

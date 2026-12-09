@@ -228,6 +228,38 @@ describe('SearchContext handleSearchWithFilters', () => {
     expect(mockSearchDeezerAlbums).toHaveBeenCalledTimes(deezerRequests);
   });
 
+  it('retains the Annalisa artist when the same catalogue times out on albums', async () => {
+    mockSearchArtist.mockResolvedValue([{ id: 'annalisa', name: 'Annalisa' }]);
+    mockSearchReleaseGroupByTitle.mockRejectedValueOnce(new Error('timeout'));
+    const { result } = await renderHook(() => useSearch(), { wrapper });
+    await act(async () => {
+      await result.current.handleSearchWithFilters('Annalisa', {
+        resultScope: 'other', sourceIds: ['deezer', 'musicbrainz'],
+      });
+    });
+    expect(result.current.sourceStatuses).toEqual({ deezer: 'ready', musicbrainz: 'failed' });
+    expect(result.current.searchResults[0]).toMatchObject({ title: 'Annalisa', type: 'artist' });
+    expect(result.current.searchResults.some(row => row.externalSource === 'deezer')).toBe(true);
+  });
+
+  it.each([
+    { entityTypes: ['song', 'album'] as const, expected: ['song', 'album'] },
+    { entityTypes: ['song'] as const, expected: ['song'] },
+    { entityTypes: ['album'] as const, expected: ['album'] },
+  ])('keeps Esibizionista recordings and releases in their requested kinds', async ({ entityTypes, expected }) => {
+    const credit = [{ artist: { name: 'Annalisa' } }];
+    mockSearchRecordingByTitle.mockResolvedValue([{ id: 'recording', title: 'Esibizionista', 'artist-credit': credit }]);
+    mockSearchReleaseGroupByTitle.mockResolvedValue([{ id: 'release-group', title: 'Esibizionista', 'artist-credit': credit }]);
+    const { result } = await renderHook(() => useSearch(), { wrapper });
+    await act(async () => {
+      await result.current.handleSearchWithFilters('Esibizionista', {
+        resultScope: 'other', sourceIds: ['musicbrainz'], entityTypes: [...entityTypes],
+      });
+    });
+    expect(result.current.searchResults.map(row => row.type)).toEqual(expected);
+    expect(result.current.searchResults.every(row => row.artistName === 'Annalisa')).toBe(true);
+  });
+
   it('never mixes library and external results in one response', async () => {
     const { result } = await renderHook(() => useSearch(), { wrapper });
 

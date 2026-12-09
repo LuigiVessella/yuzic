@@ -44,3 +44,32 @@ it('keeps a single provider useful and limits artist repetition without history'
   const rows = songs.map((song, rank) => recommendationFromSong(song, 'deezer', rank));
   expect(rankRecommendations(rows, { limit: 6 }).songs.map(song => song.nativeId)).toEqual(['a', 'b', 'd']);
 });
+
+it('lets a relevant outside recording compete and delays the second track from the same album', () => {
+  const rows = [
+    recommendationFromSong(track('One', 'Rkomi', 'one', true), 'server', 0),
+    recommendationFromSong(track('Two', 'Rkomi', 'two', true), 'server', 1),
+    recommendationFromSong(track('Three', 'Annalisa', 'three', true), 'server', 2),
+    recommendationFromSong(track('Blackout', 'The Kolors', 'four'), 'listenbrainz', 1),
+  ];
+  expect(rankRecommendations(rows.slice(0, 3), { limit: 3 }).songs.map(song => song.nativeId))
+    .toEqual(['one', 'two', 'three']);
+  expect(rankRecommendations(rows, { limit: 3, diversify: true }).songs.map(song => song.nativeId))
+    .toEqual(['one', 'four', 'three']);
+});
+
+it('attributes a corroborated CF recording to its local representative and keeps a stronger peer first', () => {
+  const catalogue = track('Blackout', 'The Kolors', 'catalogue', false, 'shared');
+  const local = track('Blackout', 'The Kolors', 'library', true, 'shared');
+  const peer = track('Esibizionista', 'Annalisa', 'peer', true);
+  const rows = [
+    recommendationFromSong(peer, 'server', 0),
+    recommendationFromSong(local, 'server', 4),
+    recommendationFromSong(catalogue, 'listenbrainz-collaborative', 2),
+  ];
+  rows[2].candidate.score = 99_000;
+  const ranked = rankRecommendations(rows, { limit: 3, diversify: true });
+  expect(ranked.songs).toEqual([peer, local]);
+  expect(ranked.sourcesBySong.get(local.localId)).toEqual(new Set(['server', 'listenbrainz-collaborative']));
+  expect(ranked.sourcesBySong.get(peer.localId)).toEqual(new Set(['server']));
+});

@@ -20,10 +20,14 @@ export function observeDiscoveryBatch(trace: AutoplayTrace) {
     if (stage === 'provider-candidates') queried = true;
   };
   const limitation = (): DiscoveryStatus | undefined => {
+    // Order matters: the message must name the *residual* blocker. A disabled or
+    // consent-less source is the real reason nothing ran even when the recording
+    // MBID is also unresolved, so "identity unresolved" only wins when no other
+    // authorized explanation applies and no provider produced candidates.
     if (temporary) return 'temporarily-unavailable';
-    if (missingIdentity && !queried) return 'identity-unresolved';
     if (externalDisabled && !queried) return 'external-disabled';
     if (consentMissing && !queried) return 'source-disabled';
+    if (missingIdentity && !queried) return 'identity-unresolved';
     return undefined;
   };
   return { observe, limitation };

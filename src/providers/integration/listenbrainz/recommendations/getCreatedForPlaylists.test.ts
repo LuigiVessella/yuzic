@@ -52,6 +52,28 @@ function mockFetchSequence(responses: unknown[]) {
 }
 
 describe('getCreatedForPlaylists', () => {
+  it('handles a 204 without trying to parse JSON', async () => {
+    const json = jest.fn();
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 204, json });
+    await expect(getCreatedForPlaylists('listener')).resolves.toEqual([]);
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it('keeps only one copy of a recording and ignores identifiers for a release', async () => {
+    const id = 'a1111111-1111-1111-1111-111111111111';
+    const track = { title: 'Esibizionista', creator: 'Annalisa' };
+    mockFetchSequence([
+      { playlists: [jspfPlaylistStub('daily-jams', 'Daily Jams', 'daily')] },
+      fullPlaylistResponse([
+        { ...track, identifier: [`https://musicbrainz.org/recording/${id}`] },
+        { ...track, identifier: [`https://musicbrainz.org/recording/${id.toUpperCase()}`] },
+        { ...track, title: 'Different', identifier: [`https://musicbrainz.org/release/${id}`] },
+      ]),
+    ]);
+    const [mix] = await getCreatedForPlaylists('listener');
+    expect(mix.tracks.map(song => song.externalIds)).toEqual([{ mbid: id }, {}]);
+  });
+
   it('uses the dated title only for known creators when the patch is missing', async () => {
     mockFetchSequence([
       { playlists: [

@@ -171,7 +171,7 @@ export async function searchExternalLeg(
   query: string,
   entityTypes: SearchEntityType[],
   signal?: AbortSignal,
-  onSourceSettled?: (sourceId: string, results: SearchResult[] | null) => void,
+  onSourceSettled?: (sourceId: string, results: SearchResult[] | null, incomplete?: boolean) => void,
 ): Promise<SearchResult[]> {
   if (!query.trim() || sourceIds.length === 0) return [];
   const kinds = {
@@ -243,7 +243,7 @@ export async function searchExternalLeg(
     try {
       const found = await offer.invoke(query, kinds, signal);
       const mapped = mapFound(offer.providerId, found);
-      onSourceSettled?.(offer.providerId, mapped);
+      onSourceSettled?.(offer.providerId, mapped, found.incomplete);
       return mapped;
     } catch (error) {
       if (!signal?.aborted) onSourceSettled?.(offer.providerId, null);

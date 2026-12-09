@@ -16,12 +16,7 @@ import OptionsTile from './OptionsTile';
 import { useSourceSectionPresence } from './SourceGroup';
 import type { Song } from '@/domain/entities/Song';
 
-type Props = {
-  /** This shelf's key in the home layout, so the source group above it knows
-   * which of its sections has just gone quiet. */
-  sectionKey: string;
-  refreshKey?: number;
-};
+const EMPTY: Song[] = [];
 
 /**
  * How many the shelf shows once one-per-album has thinned the draw, and how
@@ -42,16 +37,13 @@ type Draw = { songs: Song[]; themed: boolean };
  * seed. Only useful for library-heavy users where "surprise me" beats
  * looking through their own shelves.
  */
-export default function ServerRandomSection({ sectionKey, refreshKey = 0 }: Props) {
-  const { t } = useTranslation();
-  const rad = useRadius();
+export function useHomeRandomSongs(refreshKey: number, enabled: boolean) {
   const api = useApi();
   // The shelf is server-backed, so it needs the server to be reachable, not
   // merely supported. Offline (or with the server unreachable) it hides
   // instead of holding a skeleton over a request that cannot land.
   const serverReachable = useServerReachable();
-  const discoveryAvailable = Boolean(api.discovery) && serverReachable;
-  const { playSongs } = usePlayingActions();
+  const discoveryAvailable = enabled && Boolean(api.discovery) && serverReachable;
   const { genres } = useGenres();
   const dayKey = getDayKey();
 
@@ -94,12 +86,18 @@ export default function ServerRandomSection({ sectionKey, refreshKey = 0 }: Prop
     staleTime: 1000 * 60 * 60 * 4,
   });
 
-  const data = useMemo(() => query.data?.songs ?? [], [query.data]);
-  const isLoading = discoveryAvailable && query.isLoading;
-  const hasEnough = data.length >= MIN_ITEMS;
+  const data = discoveryAvailable ? query.data?.songs ?? EMPTY : EMPTY;
   const isThemed = Boolean(themeGenre) && (query.data?.themed ?? false);
+  return { data, isLoading: discoveryAvailable && query.isLoading, isError: query.isError, isThemed, themeGenre };
+}
 
-  useSourceSectionPresence(sectionKey, discoveryAvailable && (isLoading || hasEnough));
+export default function ServerRandomSection({
+  sectionKey, data, isLoading, isError, isThemed, themeGenre,
+}: ReturnType<typeof useHomeRandomSongs> & { sectionKey: string }) {
+  const { t } = useTranslation();
+  const rad = useRadius();
+  const { playSongs } = usePlayingActions();
+  useSourceSectionPresence(sectionKey, isLoading || data.length > 0);
 
   const handlePlay = useCallback((index: number) => {
     if (data.length === 0) return;
@@ -118,12 +116,7 @@ export default function ServerRandomSection({ sectionKey, refreshKey = 0 }: Prop
     />
   ), [handlePlay, rad.card]);
 
-  if (!api.discovery) return null;
-  // A themed heading with an empty rail under it is worse than no shelf: the
-  // heading promises today's draw and then there isn't one. `ShelfCarousel`
-  // drops itself when it has nothing and no message to show instead, which is
-  // the same rule; this keeps the `MIN_ITEMS` floor, which is stricter.
-  if (!isLoading && !hasEnough) return null;
+  if (!isLoading && !data.length) return null;
 
   return (
     <ShelfCarousel
@@ -131,7 +124,7 @@ export default function ServerRandomSection({ sectionKey, refreshKey = 0 }: Prop
         ? t('explore.sections.serverRandomThemed', { genre: themeGenre })
         : t('explore.sections.serverRandom')}
       isLoading={isLoading}
-      isError={query.isError}
+      isError={isError}
       data={data}
       keyExtractor={(item) => item.localId}
       renderItem={renderSong}

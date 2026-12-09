@@ -142,7 +142,11 @@ export function buildCatalogueSections(options: HomeShelfSeeds): SectionConfig[]
  */
 export function buildListenerSections(options: HomeShelfSeeds): SectionConfig[] {
   if (options.isOffline) return []
-  const sections: SectionConfig[] = []
+  const sections: SectionConfig[] = [
+    { key: 'lbCreatedForDailyJams', type: 'lbCreatedFor', mixType: 'daily-jams' },
+    { key: 'lbCreatedForWeeklyJams', type: 'lbCreatedFor', mixType: 'weekly-jams' },
+    { key: 'lbCreatedForWeeklyExploration', type: 'lbCreatedFor', mixType: 'weekly-exploration' },
+  ]
   if (options.hasLibrary && options.similarSeeds.length > 0) {
     sections.push({
       key: 'lbSimilarArtistsForYou',
@@ -151,10 +155,5 @@ export function buildListenerSections(options: HomeShelfSeeds): SectionConfig[] 
       artistNames: options.similarSeeds,
     })
   }
-  sections.push(
-    { key: 'lbCreatedForDailyJams', type: 'lbCreatedFor', mixType: 'daily-jams' },
-    { key: 'lbCreatedForWeeklyJams', type: 'lbCreatedFor', mixType: 'weekly-jams' },
-    { key: 'lbCreatedForWeeklyExploration', type: 'lbCreatedFor', mixType: 'weekly-exploration' },
-  )
   return sections
 }

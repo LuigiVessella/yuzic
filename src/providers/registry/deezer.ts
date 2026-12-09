@@ -7,6 +7,7 @@
  * `src/providers/integration/deezer` functions; nothing here talks to the
  * network itself.
  */
+import { settleCatalogueSearch } from './settleCatalogueSearch';
 import {
   searchDeezerArtists,
   searchDeezerAlbums,
@@ -30,11 +31,11 @@ export const deezerProvider: IntegrationProvider = {
   // Its pictures fill gaps through `coverBackups.ts`, not a capability here.
   capabilities: {
     'catalogue.search': async (query, kinds, signal) => {
-      const [songs, artists, albums] = await Promise.all([
+      const { songs, artists, albums, incomplete } = await settleCatalogueSearch(
         kinds.songs ? searchDeezerTracks(query, 8, signal) : Promise.resolve([]),
         kinds.artists ? searchDeezerArtists(query, 4, signal) : Promise.resolve([]),
         kinds.albums ? searchDeezerAlbums(query, 6, signal) : Promise.resolve([]),
-      ]);
+      );
       const profiles = [...new Map(artists.map(artist => [artist.nativeId, artist])).values()];
       const artistRows = profiles.map(entity => {
         const peers = profiles.filter(profile => normalizeName(profile.name) === normalizeName(entity.name));
@@ -46,6 +47,7 @@ export const deezerProvider: IntegrationProvider = {
         return { entity, subtitle: album?.title || `Deezer #${entity.nativeId}` };
       });
       return {
+        incomplete,
         songs: songs.map(entity => ({ entity, subtitle: entity.artist.name })),
         artists: artistRows,
         albums: albums.map(entity => ({ entity, subtitle: entity.artist.name })),

@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, View, Image, StyleSheet, Alert, Linking } from 'react-native';
 import { Text } from '@/components/Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Server, Library, Volume2, Palette, Puzzle, Github, Newspaper, FileText, ShieldCheck, ScrollText, House as HomeIcon, Tags, Disc3, Search, ChartColumn, Stethoscope } from 'lucide-react-native';
+import { Library, Volume2, Palette, Puzzle, Github, Newspaper, FileText, ShieldCheck, ScrollText, House as HomeIcon, Tags, Disc3, Search, ChartColumn, Stethoscope } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { useSelector } from 'react-redux';
@@ -74,6 +74,7 @@ export default function Settings() {
                 <Touchable
                     feedback="none"
                     accessibilityRole="button"
+                    accessibilityHint={t('settings.rows.server')}
                     onPress={() => router.push('/settings/serverView')}
                 >
                 <SettingsCard style={styles.profileCard}>
@@ -103,14 +104,6 @@ export default function Settings() {
                 </SettingsCard>
                 </Touchable>
 
-                {/*
-                  Presentation levels only (Normal / Advanced / Developer
-                  Diagnostics): the same rows, routes, selectors and summaries
-                  as before, regrouped so the everyday path is short and the
-                  detailed / integration / consent controls sit together under
-                  Advanced, always visible. No persisted visibility preference
-                  and no master toggle — moving a row changes nothing it stores.
-                */}
                 <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
                     {t('settings.sections.normal')}
                 </Text>
@@ -129,28 +122,40 @@ export default function Settings() {
                     />
                     <SettingsDivider />
                     <SettingsRow
-                        label={t('settings.rows.appearance')}
-                        leftIcon={<Palette size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/appearanceView')}
-                    />
-                    <SettingsDivider />
-                    <SettingsRow
                         label={t('settings.home.title')}
                         leftIcon={<HomeIcon size={icons.secondary} color={colors.secondary} />}
                         onPress={() => router.push('/settings/homeView')}
                     />
+                    <SettingsDivider />
+                    <SettingsRow
+                        label={t('settings.listening.title')}
+                        leftIcon={<ChartColumn size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/listeningView')}
+                    />
                 </SettingsCard>
 
+                <SettingsCard>
+                    <SettingsRow
+                        label={t('settings.rows.appearance')}
+                        leftIcon={<Palette size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/appearanceView')}
+                    />
+                </SettingsCard>
                 <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                    {t('settings.sections.advanced')}
+                    {t('settings.sections.accountsAndSources')}
                 </Text>
                 <SettingsCard>
                     <SettingsRow
-                        label={t('settings.rows.server')}
-                        leftIcon={<Server size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/serverView')}
+                        label={t('settings.sections.connections')}
+                        leftIcon={<Puzzle size={icons.secondary} color={colors.secondary} />}
+                        onPress={() => router.push('/settings/connectionsView')}
                     />
-                    <SettingsDivider />
+                </SettingsCard>
+
+                <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
+                    {t('settings.sections.privacyPermissions')}
+                </Text>
+                <SettingsCard>
                     <SettingsRow
                         testID="settings-row-metadata"
                         label={t('settings.metadata.title')}
@@ -176,31 +181,12 @@ export default function Settings() {
                     />
                     <SettingsDivider />
                     <SettingsRow
-                        label={t('settings.listening.title')}
-                        leftIcon={<ChartColumn size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/listeningView')}
-                    />
-                    <SettingsDivider />
-                    <SettingsRow
                         label={t('settings.scrobbling.title')}
                         leftIcon={<Disc3 size={icons.secondary} color={colors.secondary} />}
                         onPress={() => router.push('/settings/scrobblingView')}
                     />
-                    <SettingsDivider />
-                    <SettingsRow
-                        label={t('settings.sections.connections')}
-                        leftIcon={<Puzzle size={icons.secondary} color={colors.secondary} />}
-                        onPress={() => router.push('/settings/connectionsView')}
-                    />
                 </SettingsCard>
 
-                {/*
-                  Diagnostics gets its own level rather than sitting inside
-                  About: it is a technical tool, not information about the app,
-                  and grouping it with the changelog buried the one row a
-                  reporter is told to open. Connections now lives as a row under
-                  Advanced beside the other integrations it configures.
-                */}
                 <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
                     {t('settings.sections.developerDiagnostics')}
                 </Text>

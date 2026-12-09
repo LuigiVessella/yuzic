@@ -7,6 +7,7 @@ type WindowLayout = {
   /** The window's width in points — not the device's screen width. */
   width: number
   height: number
+  fontScale: number
   landscape: boolean
   windowClass: WindowClass
   /**
@@ -31,15 +32,16 @@ type WindowLayout = {
  * through `useWindowDimensions` as an ordinary dimension change.
  */
 export function useWindowLayout(): WindowLayout {
-  const { width, height } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   return useMemo(() => {
     const windowClass = windowClassFor(width)
     return {
       width,
       height,
+      fontScale,
       landscape: isLandscapeWindow(width, height),
       windowClass,
       twoColumn: windowClass === 'expanded',
     }
-  }, [width, height])
+  }, [width, height, fontScale])
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useSyncExternalStore } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import { Text } from '@/components/Text';
 import { fontScaleCap } from '@/constants/design';
@@ -15,6 +15,7 @@ import { coverPlaceholder } from './coverPlaceholder';
 import {
   hasImageUrlFailed,
   IMAGE_CACHE_POLICY,
+  imageUrlRetryDelay,
   markImageUrlFailed,
   markImageUrlSucceeded,
   subscribeImageFailures,
@@ -59,11 +60,13 @@ export function MediaImage({
   fallbackCover,
   size,
   style,
+  neutralFallback = false,
 }: {
   cover: CoverSource;
   fallbackCover?: CoverSource;
   size: 'thumb' | 'grid' | 'detail' | 'background';
   style?: any;
+  neutralFallback?: boolean;
 }) {
   // Subscribe so we re-render when active server becomes available or changes.
   // buildCover() reads from the store; without this, URLs stay null until
@@ -89,7 +92,20 @@ export function MediaImage({
     return coverPlaceholder(seed, name, isDarkMode ? 'dark' : 'light');
   }, [resolved, isDarkMode]);
   const primaryFailed = useSyncExternalStore(subscribeImageFailures, () => hasImageUrlFailed(uri));
-  const sourceUri = uri && !primaryFailed ? uri : null;
+  const [retry, setRetry] = useState<{ uri: string; exhausted: boolean }>();
+  const attempted = retry?.uri === uri;
+  useEffect(() => {
+    if (!uri || !primaryFailed || attempted) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function retryAfterBackoff() {
+      const delay = imageUrlRetryDelay(uri);
+      if (delay > 0) timer = setTimeout(retryAfterBackoff, delay);
+      else if (uri) setRetry({ uri, exhausted: false });
+    }
+    timer = setTimeout(retryAfterBackoff, imageUrlRetryDelay(uri));
+    return () => clearTimeout(timer);
+  }, [attempted, primaryFailed, uri]);
+  const sourceUri = uri && !primaryFailed && !(attempted && retry.exhausted) ? uri : null;
 
   if (uri === DRAWN_COVER.heart) {
     return (
@@ -112,17 +128,17 @@ export function MediaImage({
   // covers — the stand-in is derived from what the cover is of, so each album
   // gets its own colour and keeps it.
   if (!sourceUri && fallbackCover) {
-    return <MediaImage cover={fallbackCover} size={size} style={style} />;
+    return <MediaImage cover={fallbackCover} size={size} style={style} neutralFallback={neutralFallback} />;
   }
   if (!sourceUri) {
     return (
       <View
         style={[
           style,
-          { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: drawn.background },
+          { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: neutralFallback ? colors.muted : drawn.background },
         ]}
       >
-        {drawn.initials !== '' && (
+        {!neutralFallback && drawn.initials !== '' && (
           <Text
             // Decorative: the row or tile around this already carries the name,
             // so a screen reader reading the initials back would just repeat it.
@@ -164,6 +180,7 @@ export function MediaImage({
         }}
         onFailure={() => {
           markImageUrlFailed(sourceUri);
+          if (attempted) setRetry({ uri: sourceUri, exhausted: true });
         }}
       />
     </View>

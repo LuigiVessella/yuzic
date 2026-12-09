@@ -259,6 +259,8 @@ export function resolveCoverNow(cover: CoverSource): ResolvedCover {
  * gap. The provider request itself remains shared across all observers.
  */
 export function observeCoverResolution(cover: CoverSource): () => void {
+  // Catalogue results can reuse an answer from an authorized recommendation lookup.
+  if (cover.kind === 'none' && cover.subject?.kind === 'recording' && cover.subject.cachedOnly) return () => {};
   const subjectKey = subjectKeyOf(cover);
   if (!subjectKey) return () => {};
 

@@ -39,6 +39,8 @@ describe('SearchSettings', () => {
     expect(store.getState().settingsSearch.searchScope).toBe('server');
     const view = await renderScreen(store);
 
+    expect(view.queryByText('settings.search.scope.client')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'settings.sections.advanced', expanded: false }));
     await fireEvent.press(view.getByText('settings.search.scope.client'));
 
     expect(store.getState().settingsSearch.searchScope).toBe('client');

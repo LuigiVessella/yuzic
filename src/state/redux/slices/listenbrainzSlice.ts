@@ -19,6 +19,7 @@ export interface PerServerListenBrainzState {
   /** Separate consent for authenticated ListenBrainz metadata lookups.
    * It never enables direct scrobbling. */
   metadataLookupEnabled: boolean;
+  collaborativeUsername?: string;
 }
 
 interface ListenBrainzState {
@@ -49,6 +50,10 @@ const listenbrainzSlice = createSlice({
   reducers: {
     setUsername(state, action: PayloadAction<{ serverId: string; value: string }>) {
       const entry = getOrCreate(state, action.payload.serverId);
+      if (entry.username !== action.payload.value) {
+        delete entry.collaborativeUsername;
+        entry.metadataLookupEnabled = false;
+      }
       entry.username = action.payload.value;
       entry.isAuthenticated = false;
     },
@@ -62,8 +67,15 @@ const listenbrainzSlice = createSlice({
     setMetadataLookupEnabled(state, action: PayloadAction<{ serverId: string; value: boolean }>) {
       getOrCreate(state, action.payload.serverId).metadataLookupEnabled = action.payload.value;
     },
+    setCollaborativeEnabled(state, action: PayloadAction<{ serverId: string; value: boolean }>) {
+      const entry = getOrCreate(state, action.payload.serverId);
+      if (action.payload.value && entry.username.trim()) entry.collaborativeUsername = entry.username;
+      else delete entry.collaborativeUsername;
+    },
     disconnect(state, action: PayloadAction<{ serverId: string }>) {
       const entry = getOrCreate(state, action.payload.serverId);
+      delete entry.collaborativeUsername;
+      entry.metadataLookupEnabled = false;
       entry.username = '';
       entry.isAuthenticated = false;
     },
@@ -87,6 +99,7 @@ export const {
   setAuthenticated,
   setScrobbleEnabled,
   setMetadataLookupEnabled,
+  setCollaborativeEnabled,
   disconnect,
 } = listenbrainzSlice.actions;
 

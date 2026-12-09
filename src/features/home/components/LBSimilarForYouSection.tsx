@@ -9,8 +9,6 @@ import { useMatchedNavigation } from '@/features/sources/useMatchedNavigation';
 import { useArtistMbid } from '@/features/artist/useArtistMbid';
 import { useArtists } from '@/features/artist/useArtists';
 import { selectSourceUse } from '@/features/settings/sources/state';
-import {
-} from '@/features/home/constants';
 import { ShelfCarousel } from './ShelfCarousel';
 import OptionsTile from './OptionsTile';
 import { useSourceSectionPresence } from './SourceGroup';
@@ -26,10 +24,12 @@ type Props = {
   /** This shelf's key in the home layout, so the source group above it knows
    * which of its sections has just gone quiet. */
   sectionKey: string;
-  /** Library artists to seed from, in order. */
-  artistNames: string[];
-  refreshKey?: number;
+  artistName: string;
+  data: Artist[];
+  isLoading: boolean;
+  isError: boolean;
 };
+const EMPTY: Artist[] = [];
 
 /**
  * "Artists similar to <one you love>" from ListenBrainz's public graph —
@@ -46,11 +46,10 @@ type Props = {
  * off; the check is repeated here so the shelf cannot call out from anywhere
  * else it gets mounted.
  */
-export default function LBSimilarForYouSection({ sectionKey, artistNames, refreshKey = 0 }: Props) {
-  const { t } = useTranslation();
-  const { navigateToArtist } = useMatchedNavigation();
+export function useSimilarHomeArtists(artistNames: readonly string[], refreshKey: number, enabled: boolean) {
   const { artists: libraryArtists } = useArtists();
-  const discoveryEnabled = useSelector(selectSourceUse(LISTENERS_HOME_USE));
+  const allowed = useSelector(selectSourceUse(LISTENERS_HOME_USE));
+  const discoveryEnabled = allowed && enabled;
 
   // Which seed is being tried. A new set of seeds or a refresh starts again at
   // the first, without an effect to reset it.
@@ -88,7 +87,7 @@ export default function LBSimilarForYouSection({ sectionKey, artistNames, refres
     networkMode: 'online',
   });
 
-  const data = query.data ?? [];
+  const data = discoveryEnabled ? query.data ?? EMPTY : EMPTY;
   // Nothing to be had from this seed: no MusicBrainz artist matched its name,
   // or ListenBrainz answered with nobody. A failed request is not the same
   // answer, and moving on from one would only repeat the failure.
@@ -109,8 +108,13 @@ export default function LBSimilarForYouSection({ sectionKey, artistNames, refres
   const isLoading =
     discoveryEnabled &&
     (isResolving || (Boolean(seedMbid) && query.isLoading) || (seedHasNothing && hasNextSeed));
-  const hasContent = isLoading || data.length > 0;
+  return { artistName, data, isLoading, isError: query.isError };
+}
 
+export default function LBSimilarForYouSection({ sectionKey, artistName, data, isLoading, isError }: Props) {
+  const { t } = useTranslation();
+  const { navigateToArtist } = useMatchedNavigation();
+  const hasContent = isLoading || data.length > 0;
   useSourceSectionPresence(sectionKey, hasContent);
 
   const renderArtist = useCallback(({ item, width }: { item: Artist; width: number }) => (
@@ -135,7 +139,7 @@ export default function LBSimilarForYouSection({ sectionKey, artistNames, refres
     <ShelfCarousel
       title={t('explore.sections.lbSimilarForYou', { artist: artistName })}
       isLoading={isLoading}
-      isError={query.isError}
+      isError={isError}
       data={data}
       keyExtractor={(item) => item.localId}
       renderItem={renderArtist}

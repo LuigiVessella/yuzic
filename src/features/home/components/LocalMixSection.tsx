@@ -1,89 +1,120 @@
-import React, { useCallback } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'expo-router';
-
-import SectionShelfHeader from './SectionShelfHeader';
-import SongRow from '@/components/rows/SongRow';
+import { ChevronRight, Play } from 'lucide-react-native';
+import { Text } from '@/components/Text';
+import Touchable from '@/components/Touchable';
+import { MediaImage } from '@/components/MediaImage';
+import MediaListRow from '@/components/MediaListRow';
 import SkeletonListRow from '@/components/SkeletonListRow';
-import { useSourceSectionPresence } from './SourceGroup';
-import { useLocalMix } from '../hooks/useLocalMix';
-import { usePlayingActions } from '@/features/playback/PlayingContext';
-import { notify } from '@/components/toast';
-import { spacing } from '@/constants/design';
-import { SECTION_H_PADDING as H_PADDING } from '@/features/home/constants';
+import { controlSize, spacing, typography } from '@/constants/design';
+import { useTheme } from '@/features/theme/useTheme';
+import { useRadius } from '@/features/theme/useRadius';
+import { useIconSize } from '@/features/theme/useIconSize';
 import type { Song } from '@/domain/entities/Song';
+import { useMixPlayback } from '../hooks/useMixPlayback';
+import { useRememberHomeMix } from '../hooks/useHomeMixSelection';
+import { hasHomeArtwork } from '../homeFeed';
 
-type Props = {
-  /** This shelf's key in the home layout, so the source group above it knows
-   * which of its sections has just gone quiet. */
-  sectionKey: string;
-  refreshKey?: number;
-};
-
-/** The Home preview is intentionally short; the heading opens the complete mix. */
 const PREVIEW_TRACKS = 3;
+const COLLAGE_SIZE = controlSize.mediaRowArt + spacing.lg;
 
-export default function LocalMixSection({ sectionKey, refreshKey = 0 }: Props) {
+function artworkSongs(songs: Song[]) {
+  const seen = new Set<string>();
+  return songs.filter(song => {
+    const key = song.album.nativeId ? song.album.localId : song.localId;
+    if (seen.has(key) || !hasHomeArtwork(song.cover) && !hasHomeArtwork(song.album.cover)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 4);
+}
+
+type Props = { sectionKey: string; refreshKey: number; songs: Song[]; pending: boolean };
+
+export default function LocalMixSection({ refreshKey, songs, pending }: Props) {
   const { t } = useTranslation();
+  const { colors } = useTheme();
+  const rad = useRadius();
+  const icons = useIconSize();
   const router = useRouter();
-  const { playSongs } = usePlayingActions();
-  const { songs, isLoading, hasContent } = useLocalMix(refreshKey);
+  const remember = useRememberHomeMix();
+  const { playFrom, playLibrary, librarySongs } = useMixPlayback(songs);
+  if (!songs.length && !pending) return null;
 
-  useSourceSectionPresence(sectionKey, hasContent);
-
-  const playFrom = useCallback(async (startIndex: number) => {
-    if (!songs.length) return;
-    try {
-      await playSongs(songs, { startIndex, contextId: 'local-mix' });
-    } catch {
-      notify.error(t('library.collection.playFailed'));
-    }
-  }, [playSongs, songs, t]);
-
-  /**
-   * The shelf shows three, but a tap plays the mix — from the tapped song,
-   * through the whole thing, exactly as the full screen does. Taking only the
-   * previewed three would make the shelf a different mix from the one its
-   * heading opens.
-   *
-   * `onPress` is also what makes the row playable at all: `SongRow` disables
-   * itself when given neither a handler nor a collection, which is why these
-   * were inert (#264). A mix is neither an album nor a playlist, so there is
-   * no collection to give it.
-   */
-  const renderSong = useCallback((song: Song, index: number) => (
-    <SongRow
-      key={song.localId}
-      song={song}
-      onPress={() => { void playFrom(index); }}
-    />
-  ), [playFrom]);
-
-  if (!hasContent) return null;
-
+  const covers = artworkSongs(songs);
+  const artists = [...new Set(songs.map(song => song.artist.name))].slice(0, 3).join(' · ');
+  const artSize = covers.length === 1 ? COLLAGE_SIZE : (COLLAGE_SIZE - spacing.xxs) / 2;
+  const openMix = () => router.push({
+    pathname: '/localMixView', params: { refreshKey: String(refreshKey), selection: remember(songs) },
+  });
+  const playMix = () => {
+    if (librarySongs.length) void playLibrary({ shuffle: false });
+    else if (songs[0]) void playFrom(songs[0]);
+  };
+  const mixed = librarySongs.length > 0 && librarySongs.length !== songs.length;
   return (
-    <View style={styles.container}>
-      <SectionShelfHeader
-        testID="home-local-mix-see-all"
-        title={t('explore.sections.localMix')}
-        seeAllLabel={t('library.seeAll')}
-        onSeeAll={() => router.push({ pathname: '/localMixView', params: { refreshKey: String(refreshKey) } })}
-      />
-      {isLoading ? (
-        <View style={styles.loader}>
-          {Array.from({ length: PREVIEW_TRACKS }).map((_, index) => (
-            <SkeletonListRow key={`local-mix-loading-${index}`} />
+    <View testID="home-mix-hero" style={[styles.card, {
+      backgroundColor: colors.card, borderColor: colors.border, borderRadius: rad.card,
+    }]}>
+      <View style={styles.hero}>
+        {covers.length > 0 && (
+          <View style={[styles.collage, { borderRadius: rad.thumb }]}>
+            {covers.map(song => (
+              <MediaImage key={song.localId} cover={song.cover} fallbackCover={song.album.cover}
+                size="grid" neutralFallback style={{ width: artSize, height: artSize }} />
+            ))}
+          </View>
+        )}
+        <Touchable
+          testID="home-local-mix-see-all"
+          accessibilityRole="button"
+          onPress={openMix}
+          disabled={!songs.length}
+          style={styles.titleTarget}
+        >
+          <View style={styles.titleLine}>
+            <Text accessibilityRole="header" style={[typography.sectionTitle, { color: colors.secondary, flexShrink: 1 }]}>
+              {t('explore.sections.localMix')}
+            </Text>
+            <ChevronRight size={icons.row} color={colors.subtext} />
+          </View>
+          {!!artists && <Text numberOfLines={2} style={[typography.caption, { color: colors.subtext }]}>{artists}</Text>}
+        </Touchable>
+        {songs.length > 0 && (
+          <Touchable
+            testID="home-mix-play"
+            accessibilityRole="button"
+            accessibilityLabel={t('explore.mix.play')}
+            accessibilityHint={mixed ? t('explore.sections.localMixLibraryActions') : undefined}
+            style={[styles.play, { borderRadius: rad.pillFor(controlSize.detailPrimaryHeight), backgroundColor: colors.themeColor }]}
+            onPress={playMix}
+          >
+            <Play size={icons.row} color={colors.onThemeColor} fill={colors.onThemeColor} />
+          </Touchable>
+        )}
+      </View>
+      {songs.length === 0 && pending ? <SkeletonListRow /> : (
+        <View style={[styles.tracks, { borderTopColor: colors.border }]}>
+          {songs.slice(0, PREVIEW_TRACKS).map(song => (
+            <MediaListRow key={song.localId} testID={`home-mix-${song.localId}`} title={song.title} subtitle={song.artist.name}
+              cover={song.cover} fallbackCover={song.album.cover} variant="compact" neutralCover
+              onPress={() => { void playFrom(song); }} />
           ))}
+          {mixed && <Text style={[styles.playHint, { color: colors.subtext }]}>{t('explore.mix.libraryHint')}</Text>}
         </View>
-      ) : (
-        songs.slice(0, PREVIEW_TRACKS).map(renderSong)
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { paddingTop: spacing.md, paddingBottom: spacing.sm },
-  loader: { paddingHorizontal: H_PADDING },
+  card: { marginHorizontal: spacing.page, marginTop: spacing.section, marginBottom: spacing.sm, borderWidth: StyleSheet.hairlineWidth },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md },
+  collage: { width: COLLAGE_SIZE, flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xxs, overflow: 'hidden', alignSelf: 'center' },
+  titleTarget: { flex: 1, minHeight: controlSize.minimumTarget, minWidth: 0, justifyContent: 'center', gap: spacing.xs },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  play: { width: controlSize.detailPrimaryHeight, height: controlSize.detailPrimaryHeight, alignItems: 'center', justifyContent: 'center' },
+  tracks: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.xs },
+  playHint: { ...typography.caption, marginHorizontal: spacing.page, marginVertical: spacing.xs },
 });

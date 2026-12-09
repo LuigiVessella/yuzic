@@ -14,14 +14,11 @@ import OptionsTile from './OptionsTile'
 import type { Album } from '@/domain/entities/Album'
 import { useRadius } from '@/features/theme/useRadius'
 
-type Props = { refreshKey?: number }
-
-export default function ChartsSection({ refreshKey = 0 }: Props) {
-  const { t } = useTranslation()
-  const rad = useRadius()
+const EMPTY: Album[] = []
+export function useHomeChartAlbums(refreshKey: number, enabled: boolean) {
   const dayKey = getDayKey()
-  const isEnabled = useSourceUse(CATALOGUE_HOME_USE)
-  const { navigateToAlbum } = useMatchedNavigation()
+  const allowed = useSourceUse(CATALOGUE_HOME_USE)
+  const isEnabled = allowed && enabled
 
   const query = useQuery<Album[]>({
     queryKey: [QueryKeys.ExploreCharts, dayKey, refreshKey],
@@ -31,7 +28,13 @@ export default function ChartsSection({ refreshKey = 0 }: Props) {
     networkMode: 'online',
   })
 
-  const data = useMemo(() => query.data ?? [], [query.data])
+  return { data: isEnabled ? query.data ?? EMPTY : EMPTY, isLoading: isEnabled && query.isLoading, isError: query.isError }
+}
+
+export default function ChartsSection({ data, isLoading, isError }: ReturnType<typeof useHomeChartAlbums>) {
+  const { t } = useTranslation()
+  const rad = useRadius()
+  const { navigateToAlbum } = useMatchedNavigation()
   const coversToPrefetch = useMemo(() => data.map(a => a.cover), [data])
   usePrefetchCovers(coversToPrefetch, 'grid')
 
@@ -53,12 +56,11 @@ export default function ChartsSection({ refreshKey = 0 }: Props) {
   return (
     <ShelfCarousel
       title={t('explore.sections.charts')}
-      isLoading={query.isLoading}
-      isError={query.isError}
+      isLoading={isLoading}
+      isError={isError}
       data={data}
       keyExtractor={item => item.localId}
       renderItem={renderAlbum}
-      emptyMessage={t('explore.empty.charts')}
     />
   )
 }

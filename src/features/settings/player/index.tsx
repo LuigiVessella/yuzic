@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
 import { useRouter } from 'expo-router';
-import { } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { notify } from '@/components/toast';
 import { getBackend } from '@/features/player/activeBackend';
@@ -10,6 +9,7 @@ import { useServerLoudness } from '@/features/library/useServerLoudness';
 import { playableCodec } from '@/features/playback/playableFormat';
 import SettingsScreen from '../components/SettingsScreen';
 import SettingsToggleGroup from '../components/SettingsToggleGroup';
+import SettingsDisclosure from '../components/SettingsDisclosure';
 import SettingsCard from '../components/SettingsCard';
 import SettingsCardHeader from '../components/SettingsCardHeader';
 import SettingsRow from '../components/SettingsRow';
@@ -19,6 +19,7 @@ import Loudness from './components/Loudness';
 import { selectPreferredCodec, selectAutoplayEnabled, selectExternalAutoplayEnabled, selectResumeLongTracksEnabled, setPreferredCodec, setAutoplayEnabled, setExternalAutoplayEnabled, setResumeLongTracksEnabled } from '@/features/settings/playback/state';
 import { useSimilarityService } from '@/providers/registry/similarityService';
 import { confirmDestructive } from '@/components/confirmDestructive';
+import { useBridgeConnection } from '@/features/external-streaming/useBridgeConnection';
 
 const PlayerSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -30,6 +31,7 @@ const PlayerSettings: React.FC = () => {
   const preferredCodec = useSelector(selectPreferredCodec);
   const autoplayEnabled = useSelector(selectAutoplayEnabled);
   const externalAutoplayEnabled = useSelector(selectExternalAutoplayEnabled);
+  const bridgeConfigured = useBridgeConnection() !== null;
   const resumeLongTracks = useSelector(selectResumeLongTracksEnabled);
   const hasSimilarityService = useSimilarityService() !== null;
   // Presence, not provider: a server whose adapter declares Opus gets the
@@ -56,12 +58,12 @@ const PlayerSettings: React.FC = () => {
       value: autoplayEnabled,
       onValueChange: (v: boolean) => dispatch(setAutoplayEnabled(v)),
     },
-    {
+    ...(bridgeConfigured || externalAutoplayEnabled ? [{
       label: t('settings.player.externalAutoplay'),
       subtext: t('settings.player.externalAutoplaySubtext'),
       value: externalAutoplayEnabled,
       onValueChange: (v: boolean) => dispatch(setExternalAutoplayEnabled(v)),
-    },
+    }] : []),
     // Long-form resume (audiobooks, DJ sets, podcast episodes). Off means
     // a paused 90-min mix restarts from the top next time. Podcast episodes
     // are always bookmarkable, so this toggle governs songs ≥ 20 minutes.
@@ -71,7 +73,7 @@ const PlayerSettings: React.FC = () => {
       value: resumeLongTracks,
       onValueChange: (v: boolean) => dispatch(setResumeLongTracksEnabled(v)),
     },
-  ], [t, hasSimilarityService, autoplayEnabled, externalAutoplayEnabled, resumeLongTracks, dispatch]);
+  ], [t, hasSimilarityService, autoplayEnabled, bridgeConfigured, externalAutoplayEnabled, resumeLongTracks, dispatch]);
 
   // The stream cache is the player's own, and separate from downloads: it
   // fills itself as you listen so a re-listen doesn't refetch, and evicts
@@ -107,8 +109,6 @@ const PlayerSettings: React.FC = () => {
         the rest of what the app looks like.
       */}
       {api.songs.transcodes && <StreamingQuality />}
-      {supportsOpus && <SettingsToggleGroup items={opusItems} />}
-
       <SettingsCardHeader subtle title={t('settings.player.audio')} />
       <Crossfade />
       {serverHasLoudness && <Loudness />}
@@ -127,13 +127,13 @@ const PlayerSettings: React.FC = () => {
 
       <SettingsToggleGroup items={autoplayItems} />
 
-      <SettingsCardHeader subtle title={t('settings.player.cacheTitle')} />
-      <SettingsCard>
-        <SettingsRow
-          label={t('settings.player.clearCache')}
-          onPress={clearStreamCache}
-        />
-      </SettingsCard>
+      <SettingsDisclosure label={t('settings.sections.advanced')}>
+        {supportsOpus && <SettingsToggleGroup items={opusItems} />}
+        <SettingsCardHeader subtle title={t('settings.player.cacheTitle')} />
+        <SettingsCard>
+          <SettingsRow label={t('settings.player.clearCache')} onPress={clearStreamCache} />
+        </SettingsCard>
+      </SettingsDisclosure>
     </SettingsScreen>
   );
 };

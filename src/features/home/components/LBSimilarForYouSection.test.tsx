@@ -3,7 +3,7 @@ import { act, render } from '@testing-library/react-native';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 
-import LBSimilarForYouSection, { NEXT_SEED_DELAY_MS } from './LBSimilarForYouSection';
+import LBSimilarForYouSection, { NEXT_SEED_DELAY_MS, useSimilarHomeArtists } from './LBSimilarForYouSection';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -80,6 +80,11 @@ jest.mock('@tanstack/react-query', () => ({
   },
 }));
 
+function TestShelf({ artistNames }: { artistNames: string[] }) {
+  const shelf = useSimilarHomeArtists(artistNames, 0, true);
+  return <LBSimilarForYouSection sectionKey="lbSimilarArtistsForYou" {...shelf} />;
+}
+
 function renderShelf(artistNames: string[], { discoveryEnabled = true } = {}) {
   const store = configureStore({
     reducer: {
@@ -88,7 +93,7 @@ function renderShelf(artistNames: string[], { discoveryEnabled = true } = {}) {
   });
   return render(
     <Provider store={store}>
-      <LBSimilarForYouSection sectionKey="lbSimilarArtistsForYou" artistNames={artistNames} />
+      <TestShelf artistNames={artistNames} />
     </Provider>
   );
 }

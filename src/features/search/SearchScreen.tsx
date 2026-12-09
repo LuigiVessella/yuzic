@@ -68,13 +68,13 @@ const Search = () => {
         action={m.isSearching ? { label: t('common.cancel'), onPress: m.exitSearch, testID: 'search-cancel' } : undefined}
       />
       <View style={styles.headerRow}>
-        <View style={[styles.searchContainer, { backgroundColor: colors.muted, borderRadius: rad.md }]}>
+        <View style={[styles.searchContainer, { backgroundColor: colors.muted, borderRadius: rad.pillFor(controlSize.minimumTarget) }]}>
           <Animated.View
             pointerEvents="none"
             style={[
               StyleSheet.absoluteFill,
               tintStyle,
-              { backgroundColor: tinted(colors.themeColor, 'surface'), borderRadius: rad.md },
+              { backgroundColor: tinted(colors.themeColor, 'surface'), borderRadius: rad.pillFor(controlSize.minimumTarget) },
             ]}
           />
           <SearchIcon size={icons.row} color={colors.placeholder} style={styles.searchIcon} />
@@ -125,7 +125,7 @@ const Search = () => {
           accessibilityState={{ selected: m.resultScope !== 'all' }}
           style={[
             styles.filtersButton,
-            { backgroundColor: m.resultScope !== 'all' ? tinted(colors.themeColor, 'selected') : colors.muted, borderRadius: rad.md },
+            { backgroundColor: m.resultScope !== 'all' ? tinted(colors.themeColor, 'selected') : colors.muted, borderRadius: rad.pillFor(controlSize.minimumTarget) },
           ]}
           onPress={() => filtersSheetRef.current?.present()}
         >
