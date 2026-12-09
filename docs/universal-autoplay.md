@@ -88,10 +88,22 @@ Incompatible sources are discarded before native handoff.
 Compatibility folds case, diacritics, whitespace and display punctuation.
 Recognized credits and edition suffixes are evaluated separately. Other
 parenthetical text stays in the title and cannot establish a translated or
-alternative title on its own. A duplicate literal suffix reported as a
+alternative title on its own. A co-credit the requested title states in a wording
+the parser leaves inside it — `Amica (con Madame)` — corroborates the same guest
+spelled `(feat. Madame)` by another catalogue, so repeating a credit is not a
+conflict; a guest only the source states still is. A duplicate literal suffix reported as a
 title-derived version is ignored only when it is still present in the full
 source title. The client's Bridge contract offers one selected source per
-session. Automatic recovery tries another eligible recording within its
+session. Under the H1 bridge that one source is chosen after the bridge has tried
+up to three ordered candidates within the session deadline and reported the
+rejected ones as optional `attemptCount`, `rejectedReasons` and `fallbackLevel`
+fields; a pre-H1 session — and the still-undeployed active bridge — omits them and
+parses unchanged. The client runs no second resolver and does not re-issue an
+identical request merely because the bridge exhausted its candidates; multi-candidate
+audio fallback stays a server responsibility. Neither `identityStatus: unverified`
+nor a null `playedIdentity` credits the source with the requested recording MBID,
+so the resolved resource keeps an empty external-id set for history and scrobbling.
+Automatic recovery tries another eligible recording within its
 budget.
 The logical selection correlates preparation, ready metadata, projection,
 advancing native playback, activation, progress and release. Logs keep

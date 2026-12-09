@@ -1138,7 +1138,9 @@ reducers under its own key with its own persist config. The alternative was one
 `settings` blob holding every unrelated field, which is what this replaced: a
 feature that owns its slice can be persisted, migrated, or blacklisted on its
 own terms without touching anything else, and a reader can tell from the import
-which screen writes the value it is reading.
+which screen writes the value it is reading. Technical playback and search
+choices use an accessible, initially collapsed Advanced disclosure. Account
+permission switches remain reachable regardless of the Advanced disclosure.
 
 - **Scrobbling** (`features/settings/scrobbling/`) — exactly one route *per
   destination, per server*: `disabled | through-server | direct`, stored in
@@ -1189,20 +1191,33 @@ by musical purpose. The local tier works with zero external calls. Each external
 integration keeps its existing opt-in and attribution surfaces.
 
 Search retains independently settling provider legs and publishes one reconciled
-feed. `MusicIdentity` compares namespaced references, scoped MBIDs, release type,
+feed. Catalogue responses retain successful entity kinds when a sibling kind
+fails. Partial responses stay retryable and are excluded from the metadata
+cache. `MusicIdentity` compares namespaced references, scoped MBIDs, release type,
 credits, duration and edition qualifiers. ISRC corroborates a compatible
 recording. The same feed key survives a later publication of a download or
 library reference. Search caches MusicBrainz core metadata for two minutes
 without audio URLs. Type filters and expansion paginate the bounded result pool
 on-device. Opened results store identity evidence alongside their native
 navigation reference and reconcile when a compatible copy is opened again.
+A reconciled result can recover a missing artist credit from a matched copy
+while retaining its navigation and playback reference.
 
 Home recommendations take a real library seed from scoped listening history.
 One cached coordinator blends bounded candidate lists from matching capabilities:
 server similarity, AudioMuse and configured ListenBrainz Labs. AudioMuse
 item IDs are joined against the existing catalogue index. Rank fusion disregards
 incomparable provider scores, caps corroboration, and applies listening affinity,
-early rejection and artist diversity. Library sampling provides a named fallback.
+early rejection and artist diversity. Home also discounts repeated releases
+after scoring and uses a named library fallback when no relevant playable
+candidate survives. Unowned results in the unified rail require a configured
+Bridge. Dedicated catalogue and ListenBrainz shelves remain browsable.
+The optional account-scoped ListenBrainz CF signal joins the same ranker.
+The public GET supplies up to 25 recording IDs. The collector tries exact
+library IDs before requesting batched metadata and labels rows that draw on
+CF, including local representatives of shared recordings. Its query cache is
+memory-only and cleared with cancellation when the active account or consent
+changes. CF can contribute before the local ListenerModel is informed.
 The playlist recommendation rail uses the same reconciliation and ranking. Mix
 order and player queue policy remain with their existing owners.
 
@@ -1236,25 +1251,41 @@ Home shelf personalization is additive and tier-safe: the Home settings slice
 (`features/settings/home/state.ts`) stores
 per-shelf visibility and per-tier ordering, while selectors fall back to the
 original visible/order values when a key is absent. `customizeHomeSections`
-filters and orders only the sections supplied for one tier, preserving the
-resume → library → source-group hierarchy. `homeShelfLength` uses bounded
+filters and orders the sections within one tier. `useHomeFeed` consumes those
+visible sections and existing provider queries, then `allocateHomeFeed`
+assigns previews in editorial priority from Quick Picks through the library.
+Recording and typed album evidence come from the domain identity matcher.
+Lower priorities backfill unused candidates without modifying full library
+collections or source history. Context chips open a separate external feed
+without reallocating the All feed. A public query carries tag evidence and
+metadata only. The existing per-account collaborative query contributes
+independently, and the ranker reconciles availability against the library
+before using the current just-in-time Bridge flow. Public context and account
+queries stay out of the disk persister.
+`homeShelfLength` uses bounded
 compact/standard/generous choices, surfaced in Home settings and read through
 defaults.
 
-- **Local-first mix** (`features/home/components/LocalMixSection`) seeds from
-  on-device play-stats/genres (a deterministic daily seed via the existing
-  `getDailySeed`/`seededShuffle` — **no new recommendation algorithm**) and
-  expands through the server adapter's `api.similar.getSimilarSongs` (server-
-  native, includes the user's server plugins). It makes **zero external-service
-  calls** and is *not* gated behind the external-discovery toggles — it lives in
-  the local/server tier, presence-checked on play history + server similarity.
+- **Local-first mix** (`features/home/hooks/useLocalMix`) takes deterministic
+  daily seeds from play counts and expands them using the server adapter's
+  `api.similar.getSimilarSongs`. Home and the detail screen share a seed
+  snapshot for the active server, day and refresh. Familiar seeds can anchor
+  the mix, and the Home detail route reuses the allocated order against the
+  currently available pool. With personal CF consent
+  and a playable Bridge output, results join the existing ranking with local
+  artist affinity, recording deduplication and a penalty for repeated artists
+  and albums. The shared CF query stays in RAM. The persisted mix query only
+  holds server similarity results, which remain the fallback. A library tap
+  and the Play/Shuffle buttons start the library portion; external rows use
+  the local-first single-recording action and Bridge verification.
 - **ListenBrainz `createdfor` shelves**
   (`providers/integration/listenbrainz/recommendations/getCreatedForPlaylists`,
   `LBCreatedForSection`) fetch the user's daily-jams / weekly-jams /
   weekly-exploration mixes (public endpoint) and render **one standalone shelf
   each** under the compact ListenBrainz `SourceGroup` header — LB built the mix,
-  yuzic fetches and renders it (no mix-generator; the raw CF endpoint is
-  deliberately not built). Off by default; unowned tracks get Want/Get for free
+  Yuzic fetches and renders it. Raw CF uses a separate account opt-in and
+  feeds the unified recommendations rail and Your Mix. The default order puts account mixes before the
+  seed-based similar-artists shelf. Off by default; unowned tracks get Want/Get for free
   through the shared `SongRow`.
 - **Make a playlist from this** (`features/playlist/generateSimilarPlaylist`)
   derives a seed from a track, album, or artist and asks AudioMuse for similar

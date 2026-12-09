@@ -578,7 +578,7 @@ with the same `User-Agent`.
 | `GET /release-group?artist={mbid}&inc=artist-credits&limit=25&offset=` | Progressive discography, including releases beyond the lookup's 25-item limit |
 | `GET /release-group?query=` | Resolving an album by artist + title (never to find a cover) |
 | `GET /release-group/{mbid}?inc=artist-credits` | External album page |
-| `GET /recording?query=` | Recording results in Search and bounded exact-credit lookup for an explicit discovery seed |
+| `GET /recording?query=` | Recording results in Search, bounded exact-credit lookup, and one indexed tag search for an explicit Home discovery intent with MusicBrainz Search enabled |
 | `GET /recording/{mbid}?inc=artist-credits+releases` | Reopening a recording from Search history |
 | `GET /release?release-group={mbid}&status=official&inc=media&limit=100` | Bounded edition metadata for choosing a representative track list |
 | `GET /release/{mbid}?inc=release-groups+recordings+artist-credits` | Selected edition's tracks; resolving a release id to the release-group Lidarr expects |
@@ -627,10 +627,14 @@ Nothing else on the Last.fm API is called — see
 | `GET /validate-token` | Testing the token when you connect, and on reconnect |
 | `POST /submit-listens` (`listen_type: single`) | Scrobbling a completed track |
 | `POST /submit-listens` (`listen_type: playing_now`) | Now-playing |
-| `GET /user/{user}/playlists/createdfor` | Finding the account's made-for-you mixes for their Home shelves |
-| `GET /playlist/{mbid}` | Reading one mix's tracks |
-| `GET /metadata/lookup/` | Opt-in recording/artist identity resolution for Continuous Discovery; authenticated with the existing account token |
-| `GET /metadata/recording/?recording_mbids=…&inc=release` | Keyless, batched release metadata for recommendation artwork when Cover Art Archive is enabled |
+| `GET /user/{user}/playlists/createdfor` | Public, no token. Finds the configured username's made-for-you mixes under the ListenBrainz Home use. |
+| `GET /playlist/{mbid}` | Public for the created-for mixes. Reads JSPF tracks without a token. |
+| `GET /cf/recommendation/user/{user}/recording?count=25&offset=0` | Public, no token. Reads one ranked page for the account that enabled Personal collaborative recommendations. Home recommendations, Your Mix and discovery intents share the in-memory result. |
+| `GET /lb-radio/tags` | Public, no token. An explicit Home discovery intent with ListenBrainz Home enabled sends only fixed MusicBrainz tags, AND/OR, popularity range and count. At most one alternate, skipped on rate limit or service failure. |
+| `GET /metadata/lookup/` | Continuous Discovery fallback after local identifiers and corroborated MusicBrainz evidence. Requires the active account's separate track-metadata sharing opt-in and token. Sends title, artist and album when available. Recording matches also require release-name agreement. |
+| `GET /metadata/recording/?recording_mbids=…&inc=release` | Keyless, batched release metadata for recommendation artwork when Cover Art Archive is enabled. MusicBrainz Search can reuse the resulting cache without triggering a recording request. |
+| `GET /metadata/recording/?recording_mbids=…&inc=artist%20release` | Keyless, batched recording, artist and typed release metadata for Artist Radio and opted-in CF recordings whose MBIDs did not match the library. |
+| `GET /metadata/recording/?recording_mbids=…&inc=artist%20tag%20release` | Keyless Home tag discovery hydration. Reads voted tags by recording, release group and artist. It shares a one-request-per-second limit and 429 cooldown with LB Radio. |
 | `GET https://labs.api.listenbrainz.org/similar-artists/json` | The Home "similar to what you play" shelf and similar artists on Pages. No auth — this is the public graph, and it's the Discovery switch rather than the account |
 | `GET https://labs.api.listenbrainz.org/similar-recordings/json` | Optional Song Radio candidates, keyed by the seed recording MBID. No token, enabled independently in Pages. Uses the public Labs dataset, a bounded metadata cache and rate-limit backoff. Audio is resolved from the library. |
 
@@ -638,7 +642,10 @@ Created-for mixes use one playlist per type. The parser trusts a recognized
 JSPF source patch, or a dated title for the requested account from a known
 ListenBrainz creator when the patch is absent. Recommendation diagnostics record
 provider outcomes, HTTP status and aggregate counts. The normal Home shelves
-hide when they have no tracks.
+hide when they have no tracks. The parser retains the order of the first
+occurrence of each recording MBID and checks the entity type in JSPF identifiers.
+A 429 during playlist detail fetching ends that batch and preserves earlier
+mixes. An empty shared Home result is fresh for five minutes.
 
 ### LRCLIB — `https://lrclib.net/api`
 
@@ -796,6 +803,33 @@ may come from `sourceResult` or `filenameHeuristic`. The optional
 signals and the contract continues to return `identityStatus: unverified`.
 The source title retains literal parentheses and language variants. Edition
 and credit qualifiers are interpreted separately by the shared evaluator.
+
+The H1 session response adds optional multi-candidate diagnostics, siblings of
+`selectedSource`: `attemptCount`, `rejectedReasons` and `fallbackLevel`. A single
+`ready`/`failed` session still exposes only the one `selectedSource`; the Bridge
+tries up to three ordered candidates internally within the session deadline and
+reports which of them it rejected. `rejectedReasons` is a closed, non-sensitive
+set (`INCOMPATIBLE_SOURCE`, `AUDIO_UNAVAILABLE`, `NO_MATCH`, `PREVIEW_UNAVAILABLE`,
+`PREPARATION_TIMEOUT`, and the upstream codes); the client keeps only that set.
+`playedIdentity` stays `null` and `identityStatus` stays `unverified`, so a ready
+source is never credited with the requested recording MBID. The client reads these
+fields **optionally**: a pre-H1 bridge that returns none of them parses to all
+absent values and behaves exactly as before. As of this writing the H1 patch is
+developed and tested against a simulated SoulSync on the Hub side but **not
+deployed**, so the active bridge still reports a single candidate per session.
+
+When a resolved source is incompatible — from the client's own source evidence or
+from the bridge exhausting its candidates with `INCOMPATIBLE_SOURCE` — Yuzic
+cancels the session and applies a **recording-level** cooldown so it never re-issues
+an identical request for that recording: two minutes for a confirmed wrong
+recording, a shorter window for `NO_MATCH`, and none for transient
+`AUDIO_UNAVAILABLE`, timeouts or upstream errors, which remain freely retryable.
+Library playback is still checked first. The multi-candidate fallback itself stays
+a server responsibility; the client does not run its own resolver. Manual
+preparation shows dedicated messages for `UPSTREAM_AUTH_FAILED`, `INCOMPATIBLE_SOURCE`,
+`NO_MATCH`, `AUDIO_UNAVAILABLE`, `PREVIEW_UNAVAILABLE` and temporary failures. The
+generic `UPSTREAM_STREAM_FAILED` identifies a failed source without diagnosing its
+cause. Polling stops on a failed session.
 After a successful native opening, `POST /v1/sessions/{id}/activate`
 takes `{ selectionId }`. The client samples native playback before promotion.
 It retains proven progress during activation and can confirm a lost response
@@ -880,7 +914,7 @@ be connected here as a downloader in its own right.
 | --- | --- | --- |
 | Last.fm | Scrobbling (`track.scrobble`, `track.updateNowPlaying`, `auth.getSession`) | Would need an api_secret, MD5 signing, and a per-user session. On Navidrome the server already forwards scrobbles to Last.fm; the app doesn't duplicate that. |
 | Deezer | Everything behind OAuth — user playlists, favourites, full-length streams | Deezer's public read API needs no account, and adding OAuth would mean shipping an app secret and asking users to log into a service that isn't hosting their music. Samples are the 30-second previews the public API returns. |
-| ListenBrainz | `GET /cf/recommendation/user/{user}/recording` and `GET /user/{user}/playlists/recommendations` | Raw collaborative-filtering output. The made-for-you mixes (`playlists/createdfor`) are the finished form of it — ListenBrainz built the mix, the app renders it — so the raw endpoints are not built. |
+| ListenBrainz | `GET /user/{user}/playlists/recommendations` and recommendation feedback endpoints | Home uses the opted-in collaborative recording GET and the separately enabled created-for playlist reads. |
 | Deezer | Album previews by album id | `getAlbumEmbeddedPreviews` was the same story and went the same way. `searchAlbumPreviews` is the path samples actually take. |
 | MusicBrainz | Submitting anything (tags, ratings, edits) | The app is a read-only consumer of MusicBrainz. |
 | Jellyfin / Emby | A five-star rating | There is no endpoint for one. `Likes` is a boolean and is already the favourite. See **What each server can back**. |

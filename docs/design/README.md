@@ -4,6 +4,12 @@ Studi preservati con il loro contesto originale. I riferimenti a fasi sospese
 o priorità precedenti descrivono il momento dello studio; per lo stato attuale
 vale la [roadmap](../roadmap/current.md).
 
+- [6C.3 Home Feed Reconstruction](6C.3-Home-Feed-Reconstruction.md)
+  documenta coordinamento del feed, redesign e collaudo.
+- [6C Feature Simplification](6C-Feature-Simplification.md) documenta
+  controlli, consensi e identità musicale automatica.
+- [6C Music Intelligence](6C-Music-Intelligence-Discovery-Integrity.md) documenta
+  Search, artwork, raccomandazioni e Autoplay dopo un singolo brano.
 - [6C.2 Search + Library](6C.2-Search-Library-Details-Implementation.md):
   6C.2A preservata nel commit `ba2032b1`; 6C.2B pendente.
 - [6C.1 Home + Settings](6C.1-Home-Settings-Implementation.md): implementazione

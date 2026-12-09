@@ -2,9 +2,15 @@
 
 An explicitly selected song can extend its queue when Autoplay is enabled. Yuzic starts the song using the existing local-first resolver and builds one pool of up to 16 recommendations from its original musical identity. It keeps up to four recommendations after the current track, including unresolved musical references when experimental external autoplay is enabled. Batches keep the original seed and a recent listening window. A low pool can trigger a bounded refresh after a cooldown. The queue labels the current track, user selections and recommendations, and explains when it is searching or has found no further candidates. Turning Autoplay off stops future additions and clears unresolved recommendations.
 
-The Home and player share candidate collection and rank fusion. AudioMuse and the active server receive only usable library seeds. ListenBrainz Similar Recordings uses the seed's recording MBID or one corroborated by local-first matching, with the existing Labs permission. The initial seed works with an empty listener model. When the provider results contain few library tracks, the player can draw from the seed artist or genre in the local catalog. It restricts offline selection to downloaded files. The player ranks available library results first and limits an artist to two occurrences in the last five additions or queued tracks. Album and playlist starts keep their existing ordering, initial position, shuffle, repeat and legacy queue extension. Song Radio keeps its explicit command and skips generic library fallback.
+The Home and player share candidate collection and rank fusion. AudioMuse and the active server receive only usable library seeds. ListenBrainz Similar Recordings uses the seed's recording MBID or one corroborated by local-first matching, with the existing Labs permission. The initial seed works with an empty listener model. When the provider results contain few library tracks, the player can draw from the seed artist or genre in the local catalog. It restricts offline selection to downloaded files. When experimental external autoplay is enabled and a Bridge is configured, Artist Radio can supplement a thin **external** candidate pool. Eligible library and external recordings compete in the same ranking, with a penalty for repeated albums and a library representative preferred for duplicate recordings. The queue still limits an artist to two occurrences in the last five additions or queued tracks. Album and playlist starts keep their existing ordering, initial position, shuffle, repeat and legacy queue extension. Song Radio keeps its explicit command and skips generic library fallback.
 
 ## Queue and audio lifecycle
+
+A missing recording MBID can be resolved for a standalone track when both
+external autoplay and Similar Recordings are authorized. The Labs permission
+alone allows the ID-based call. Identity follows known IDs, corroborated
+MusicBrainz evidence, then the active account's separately opted-in
+authenticated metadata lookup if needed.
 
 ```mermaid
 flowchart TD
@@ -26,7 +32,7 @@ flowchart TD
 
 The queue in `PlaybackSession` remains authoritative for app commands. Its existing segments distinguish collections, explicit or discovery singles, radio, curated mixes, manual additions and automatic fills. Phase 5A adds an optional `RecordingReference` to the single and its recommended occurrences. The reference carries a selection-scoped occurrence ID, the `MusicIdentity` used for matching, context, an optional library ID and resolution state. Only the playable projection carries a stream URL or authorization. The candidate pool has neither a playback pointer nor native resources. Existing collection occurrence and persistence behavior remains in use.
 
-`prepareBridgeRecording` performs the asynchronous preparation independently of queue mutation and progress reporting. The manual play command still serializes session creation, registers Bridge reporting at handoff and cancels its own stale preparation. Discovery and logical staging continue if the Bridge is unavailable. The experimental successor path in [Universal Autoplay](universal-autoplay.md) uses the same queue and resolver.
+`prepareBridgeRecording` performs the asynchronous preparation independently of queue mutation and progress reporting. The manual play command still serializes session creation, registers Bridge reporting at handoff and cancels its own stale preparation. Without a configured Bridge, standalone Autoplay can still extend the queue from the library. A configured Bridge can fail at preparation time, which is handled by the existing continuation. The experimental successor path in [Universal Autoplay](universal-autoplay.md) uses the same queue and resolver.
 
 Recommended songs retain the catalogue artwork or the typed release reference.
 If only a recording MBID is present, visible artwork can trigger a batched lookup.
@@ -36,6 +42,8 @@ can supply the exact release, and a library artist image can serve as a
 fallback before initials. Bridge preparation copies the existing cover reference.
 Native now-playing metadata receives artwork known at projection time. Late
 artwork affects the app surfaces through the resolver subscription.
+If an image URL fails, a mounted app image can retry it once after the cache's
+30-second backoff. The album fallback or placeholder is visible during backoff.
 
 ## Ephemeral resources
 

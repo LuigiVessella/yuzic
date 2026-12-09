@@ -13,9 +13,10 @@ for a browsed release explicitly identifies the library subset.
 ## 6C.1 Home and Settings
 
 Home now uses the same quiet eyebrow for library and discovery groups; shelf
-titles remain the content headings. Settings root groups existing rows into
-Normal, Advanced, Developer Diagnostics and About. Consent-bearing rows stay
-reachable; no visibility preference or Labs master toggle is persisted. See
+titles remain the content headings. Settings root groups rows around listening,
+appearance, connections, permissions and developer diagnostics. The server
+profile opens Server settings. Advanced options in Player and Search expand
+locally, with no persisted visibility preference. See
 [implementation](design/6C.1-Home-Settings-Implementation.md) and
 [integration gates](phases/Yuzic-6B-6C-Reconciliation-20261204.md).
 On-device visual/accessibility validation remains pending.
@@ -30,11 +31,15 @@ retains the original evidence; Artist/Album refinements remain pending.
 
 ## Presentation
 
-- Home retains its sections, ordering, pagination and settings. Quick Picks
-  renders the same four-song pages as two-column tiles; narrow windows use
-  a single column. Playback and the options button retain their handlers.
+- Home coordinates its preview shelves before rendering. Quick Picks uses four
+  compact tiles in two columns, with a single column for narrow windows or
+  increased text size. Playback and the options button retain their handlers.
   Artwork falls back to the library album and resolves missing album-cover
   subjects; recovery of a failed image is shared with other mounted views.
+- Context chips open external discovery views with explicit musical tag
+  evidence and availability states. The mix hero
+  uses the selected recordings and their existing artwork. See
+  [6C.3 implementation and verification](design/6C.3-Home-Feed-Reconstruction.md).
 - The Home header uses the existing fork logo. Other tab titles and account
   controls retain their current content and actions.
 - Artist pages use a compact, unblurred portrait with the shared `MediaImage`
