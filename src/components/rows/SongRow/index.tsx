@@ -52,13 +52,32 @@ type Props = {
   previewUrl?: string;
 };
 
+/**
+ * The track's position on the record, drawn in the gutter before the title.
+ *
+ * Shared by both row kinds because an album screen mixes them: a discovered
+ * album whose tracks the library already holds renders local rows beside
+ * external ones, and two gutters on one list reads as a broken table.
+ */
+const TrackIndex: React.FC<{ number: number; color: string }> = ({ number, color }) => (
+  <Text
+    style={[styles.trackNumber, { color }]}
+    numberOfLines={1}
+    maxFontSizeMultiplier={fontScaleCap.glyph}
+  >
+    {number}
+  </Text>
+);
+
 const ExternalSongRowView: React.FC<{
   song: Song;
   albumTitle: string;
   albumArtist: string;
   previewUrl?: string;
   onPress?: () => void;
-}> = ({ song, albumTitle, albumArtist, previewUrl, onPress }) => {
+  /** The album screen's running order; null everywhere else. */
+  trackNumber?: number | null;
+}> = ({ song, albumTitle, albumArtist, previewUrl, onPress, trackNumber = null }) => {
   const { colors } = useTheme();
   const icons = useIconSize();
   const { t } = useTranslation();
@@ -72,13 +91,14 @@ const ExternalSongRowView: React.FC<{
     <>
       <MediaListRow
         title={song.title}
-        subtitle={song.artist.name || albumArtist}
+        subtitle={`${song.artist.name || albumArtist}${song.durationSeconds > 0 ? ` • ${formatDuration(song.durationSeconds)}` : ''}`}
         cover={song.cover}
         fallbackCover={song.album.cover}
         onPress={handlePress}
         showCover={false}
         variant="compact"
         rowStyle={{ paddingVertical: density.trackRowPadding }}
+        leading={trackNumber !== null ? <TrackIndex number={trackNumber} color={colors.subtext} /> : undefined}
         trailing={
           <View style={styles.rowRight}>
             <Touchable
@@ -146,7 +166,7 @@ const SongRow: React.FC<Props> = ({
    * guessed index: a gap in the numbering is information, and a made-up "7"
    * beside a track the server calls untracked is not.
    */
-  const trackNumber = isAlbumCompact && !isExternalSong(song) && typeof song.trackNumber === 'number' && song.trackNumber > 0
+  const trackNumber = isAlbumCompact && typeof song.trackNumber === 'number' && song.trackNumber > 0
     ? song.trackNumber
     : null;
 
@@ -180,6 +200,7 @@ const SongRow: React.FC<Props> = ({
         albumArtist={albumArtist ?? ''}
         previewUrl={previewUrl}
         onPress={onPress}
+        trackNumber={trackNumber}
       />
     );
   }
@@ -189,22 +210,14 @@ const SongRow: React.FC<Props> = ({
       <MediaListRow
         title={song.title}
         testID="song-row"
-        subtitle={`${song.artist.name || t('songOptions.unknownArtist')}${!isAlbumCompact ? ` • ${formatDuration(song.durationSeconds)}` : ''}`}
+        subtitle={`${song.artist.name || t('songOptions.unknownArtist')}${song.durationSeconds > 0 ? ` • ${formatDuration(song.durationSeconds)}` : ''}`}
         cover={song.cover}
         fallbackCover={song.album.cover}
         onPress={handlePress}
         showCover={!isAlbumCompact}
         variant="compact"
         rowStyle={isAlbumCompact ? { paddingVertical: density.trackRowPadding } : undefined}
-        leading={trackNumber !== null ? (
-          <Text
-            style={[styles.trackNumber, { color: colors.subtext }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={fontScaleCap.glyph}
-          >
-            {trackNumber}
-          </Text>
-        ) : undefined}
+        leading={trackNumber !== null ? <TrackIndex number={trackNumber} color={colors.subtext} /> : undefined}
         trailing={
           <View style={styles.rowRight}>
             <Animated.View style={heartStyle}>

@@ -1,4 +1,4 @@
-import { spacing, typography } from '@/constants/design'
+import { controlSize, spacing, typography } from '@/constants/design'
 import { useIconSize } from '@/features/theme/useIconSize';
 import React, { useCallback, useMemo } from 'react'
 import { useRadius } from '@/features/theme/useRadius'
@@ -279,10 +279,15 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     marginBottom: spacing.xs,
   },
+  // The artwork column of the rows this row continues: `MediaListRow` starts
+  // its title at the page gutter plus a compact cover plus one row gap, so
+  // borrowed from those tokens the label begins where every title above it
+  // does. It was written as 44/44/12 literals while those happened to be the
+  // numbers, which is how a scale change would have put them out of step.
   showMoreIcon: {
-    width: 44,
-    height: 44,
-    marginRight: spacing.md,
+    width: controlSize.compactMediaRowArt,
+    height: controlSize.compactMediaRowArt,
+    marginRight: spacing.rowGap,
     alignItems: 'center',
     justifyContent: 'center',
   },

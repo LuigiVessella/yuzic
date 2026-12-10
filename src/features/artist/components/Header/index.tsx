@@ -137,11 +137,13 @@ const ArtistHeader: React.FC<Props> = ({ model, showNavigation = true }) => {
           <Text style={[styles.sourceLabel, { color: colors.subtext }]}>
             {t(isLocal ? 'externalAlbum.menu.inLibrary' : 'common.artist')}
           </Text>
+          {/* Two lines, like every other hero title. Shrinking to 65% was the
+              artist's own answer and no one else's: it partly undoes the text
+              size the user asked for, and `DetailHeader`'s hero already wraps,
+              with `useDetailHeroTitleLayout` measuring the extra line. */}
           <Text
             style={[styles.artistName, { color: colors.secondary }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.65}
+            numberOfLines={2}
           >
             {displayName}
           </Text>

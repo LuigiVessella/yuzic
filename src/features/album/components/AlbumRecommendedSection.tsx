@@ -1,7 +1,7 @@
 import { spacing, typography } from '@/constants/design';
 import SourceBadge from '@/components/SourceBadge';
 import React, { useMemo } from 'react'
-import { View, StyleSheet, ScrollView, useWindowDimensions } from 'react-native'
+import { View, StyleSheet, ScrollView } from 'react-native'
 import { Text } from '@/components/Text'
 import { useSelector } from 'react-redux'
 import { useQuery } from '@tanstack/react-query'
@@ -24,6 +24,7 @@ import {
   ALBUM_RECOMMENDATION_TARGET_ALBUMS,
 } from '@/features/album/constants';
 import { SHELF_GAP, SHELF_INSET, shelfItemWidth } from '@/features/layout/shelf';
+import { useWindowLayout } from '@/features/layout/useWindowLayout';
 import { useRadius } from '@/features/theme/useRadius';
 
 type Props = {
@@ -35,7 +36,7 @@ export default function AlbumRecommendedSection({ artistName, excludeAlbumId }: 
   const { t } = useTranslation()
   const { colors } = useTheme()
   const rad = useRadius()
-  const { width: screenWidth } = useWindowDimensions()
+  const { width: screenWidth } = useWindowLayout()
   const enabled = useSourceUse(CATALOGUE_RECOMMENDATIONS_USE)
   const showSourceHeaders = useSelector(selectShowSourceHeaders)
   const { localAlbum } = useLocalFirst()

@@ -122,6 +122,9 @@ export function useArtistScreenModel(params: ArtistRouteParams): ArtistScreenMod
 
   const counts = useMemo(() => ({
     albums: isLocal ? localAlbums.length : discography.unownedAlbums.length + discography.unownedSingles.length,
+    // Zero, not unknown. An artist found outside the library has no tracks of
+    // theirs to state a count of — the release numbers above are what that
+    // page can actually offer — so the meta row never shows a song item here.
     songs: isLocal ? artistTrackIds : 0,
   }), [isLocal, localAlbums.length, discography, artistTrackIds]);
 

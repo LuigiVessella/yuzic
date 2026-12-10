@@ -107,7 +107,6 @@ const AlbumRow: React.FC<Props> = ({
             size="compact"
           />
         }
-        style={styles.row}
       />
 
       <AlbumOptions
@@ -124,9 +123,6 @@ export default memo(AlbumRow);
 const styles = StyleSheet.create({
   wrapper: {
     flex: 1,
-  },
-  row: {
-    paddingHorizontal: spacing.lg,
   },
   badge: {
     flexDirection: 'row',

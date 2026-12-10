@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from 'react';
 import { useAlbumRowHeights } from '@/features/album/useAlbumRowHeights';
-import { View, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, ScrollView, StyleSheet } from 'react-native';
 import { Text } from '@/components/Text';
 import { useTranslation } from 'react-i18next';
 import { FlashList } from '@shopify/flash-list';
@@ -23,7 +23,7 @@ import {
   ALBUM_DISC_HEADER_HEIGHT,
 } from '@/features/album/constants';
 import { SHELF_GAP, SHELF_INSET, shelfItemWidth } from '@/features/layout/shelf';
-import { formatDuration } from '@/components/formatDuration';
+import { useWindowLayout } from '@/features/layout/useWindowLayout';
 import { spacing, typography } from '@/constants/design';
 import { useRadius } from '@/features/theme/useRadius';
 import { DetailScreen } from '@/components/DetailHeader';
@@ -60,7 +60,7 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
   const navigation = useNavigation<any>();
   const { songs: starredSongs } = useStarredSongs();
   const albumPlayCount = useSelector(selectAlbumPlayCount(model.album?.nativeId ?? ''));
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth } = useWindowLayout();
   const tileWidth = shelfItemWidth(screenWidth);
   const starredSongIds = useMemo(() => new Set(starredSongs.map(song => song.localId)), [starredSongs]);
 
@@ -74,22 +74,23 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
   const stats = useMemo(() => {
     if (songsLoading || songs.length === 0) return null;
     const totalSec = songs.reduce((acc, s) => acc + s.durationSeconds, 0);
-    if (!isLocal) {
-      const label = songs.length === 1 ? 'song' : 'songs';
-      return (
-        <View style={styles.statsFooter}>
-          <Text style={[styles.statsText, { color: colors.subtext }]}>
-            {songs.length} {label} · {formatDuration(totalSec)}
-          </Text>
-        </View>
-      );
-    }
     const hrs = Math.floor(totalSec / 3600);
     const mins = Math.floor((totalSec % 3600) / 60);
     const duration = hrs > 0
       ? t('album.duration.hrMin', { hrs, mins })
       : t('album.duration.min', { mins });
     const songLabel = t(songs.length === 1 ? 'common.song' : 'common.songs');
+    if (!isLocal) {
+      // An external release can carry tracks with no duration at all, and
+      // "0 min" reads as a real measurement rather than as missing data.
+      return (
+        <View style={styles.statsFooter}>
+          <Text style={[styles.statsText, { color: colors.subtext }]}>
+            {songs.length} {songLabel}{totalSec > 0 ? ` · ${duration}` : ''}
+          </Text>
+        </View>
+      );
+    }
     const playLabel = t(albumPlayCount === 1 ? 'album.play' : 'album.plays');
     return (
       <View style={styles.statsHeader}>
@@ -201,6 +202,7 @@ const AlbumContent: React.FC<Props> = ({ model }) => {
     return (
       <SongRow
         song={song}
+        variant="albumCompact"
         albumTitle={album?.title}
         albumArtist={album?.artist.name}
         previewUrl={previewUrl}

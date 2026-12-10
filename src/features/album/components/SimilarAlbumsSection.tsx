@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react'
-import { View, StyleSheet, ScrollView, useWindowDimensions } from 'react-native'
+import { View, StyleSheet, ScrollView } from 'react-native'
 import { Text } from '@/components/Text'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,7 @@ import { prefetchCovers } from '@/features/artwork/imageCache'
 import MediaTile from '@/features/home/components/MediaTile'
 import type { Album } from '@/domain/entities/Album'
 import { SHELF_GAP, SHELF_INSET, shelfItemWidth } from '@/features/layout/shelf'
+import { useWindowLayout } from '@/features/layout/useWindowLayout'
 import { spacing, typography } from '@/constants/design'
 
 const SIMILAR_ALBUM_LIMIT = 10
@@ -42,7 +43,7 @@ export default function SimilarAlbumsSection({ albumId }: Props) {
   const rad = useRadius()
   const api = useApi()
   const navigation = useNavigation<any>()
-  const { width: screenWidth } = useWindowDimensions()
+  const { width: screenWidth } = useWindowLayout()
 
   const getSimilarAlbums = api.similar.getSimilarAlbums
 
