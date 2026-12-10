@@ -7,16 +7,21 @@ import { useRadius } from '@/features/theme/useRadius';
 import { usePrefetchCovers } from '@/features/library/usePrefetchCovers';
 import { useWindowLayout } from '@/features/layout/useWindowLayout';
 import type { Album } from '@/domain/entities/Album';
+import type { SortOrder } from '@/features/library/librarySort';
 import type { LibraryHomeShelf } from '../homeFeed';
 import SectionShelfHeader from './SectionShelfHeader';
 import OptionsTile from './OptionsTile';
 import { sectionStyles, getSectionItemWidth } from './sectionStyles';
 
-const presentation = {
+// Typed against `SortOrder` rather than inferred: `setAside` carried
+// 'userlastplayed' — a name that exists in no ORDERS table — so the shelf's
+// "see all" opened the albums list unsorted with an empty sort chip, and
+// nothing in the compiler or a test could see it.
+const presentation: Record<LibraryHomeShelf, { sort: SortOrder; testID: string }> = {
   recentlyAdded: { sort: 'recentlyAdded', testID: 'home-recently-added-see-all' },
   mostPlayed: { sort: 'userplays', testID: 'home-most-played-see-all' },
-  setAside: { sort: 'userlastplayed', testID: 'home-set-aside-see-all' },
-} as const;
+  setAside: { sort: 'recent', testID: 'home-set-aside-see-all' },
+};
 
 export default memo(function LibraryAlbumShelf({ kind, albums }: { kind: LibraryHomeShelf; albums: Album[] }) {
   const { t } = useTranslation();

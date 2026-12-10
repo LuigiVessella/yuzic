@@ -46,6 +46,10 @@ export default function PickCard({ cover, fallbackCover, title, subtitle, width,
           <Text numberOfLines={1} style={[styles.subtitle, { color: colors.subtext }]}>{subtitle}</Text>
         </View>
       </Touchable>
+      {/* Held in a column of its own beside the label, the menu cost 44pt of a
+          160pt card and Home's titles and credits truncated on a 360pt phone.
+          Beside the artwork there was always room for it, so it overlaps
+          nothing and the label gets the width back. */}
       <View style={styles.options}>
         <IconActionButton
           icon={<Ellipsis size={icons.row} color={colors.secondary} />}
@@ -59,10 +63,10 @@ export default function PickCard({ cover, fallbackCover, title, subtitle, width,
 }
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth },
-  body: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm, paddingStart: spacing.sm, minWidth: 0 },
-  copy: { flex: 1, minWidth: 0, gap: spacing.xxs },
+  card: { padding: spacing.sm, borderWidth: StyleSheet.hairlineWidth },
+  body: { gap: spacing.xs, minWidth: 0 },
+  copy: { gap: spacing.xxs, minWidth: 0 },
   title: { ...typography.compactRowTitle, fontWeight: '600' },
   subtitle: { ...typography.caption },
-  options: { width: controlSize.minimumTarget, alignItems: 'center' },
+  options: { position: 'absolute', top: spacing.xxs, right: spacing.xxs },
 });

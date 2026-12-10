@@ -10,25 +10,23 @@ import { useBridgePlaybackControls } from '@/features/playback/PlayingContext';
 import { useListenerModel } from '@/features/listening/useListenerModel';
 import { relatedKey } from '@/features/listening/listenerKey';
 import { homeCredits } from '@/features/home/homeFeed';
-import { selectSourceUse } from '@/features/settings/sources/state';
 import { selectSongLastPlayedAt, selectSongPlayCounts } from '@/state/redux/selectors/statsSelectors';
 import { QueryKeys } from '@/state/query/queryKeys';
-import { COLLABORATIVE_RECORDING_PROVIDER, COLLABORATIVE_SOURCE, selectCollaborativeUsername } from '@/providers/registry/collaborativeDiscovery';
+import { COLLABORATIVE_RECORDING_PROVIDER, COLLABORATIVE_SOURCE } from '@/providers/registry/collaborativeDiscovery';
 import {
-  CONTEXT_INDEX_USE, CONTEXT_TAG_CATALOGUE, CONTEXT_TAG_SOURCE, CONTEXT_TAG_USE,
+  CONTEXT_TAG_CATALOGUE, CONTEXT_TAG_SOURCE,
   readContextDiscovery, selectContextIndexUrl, type DiscoveryContext,
 } from '@/providers/registry/contextDiscovery';
 import { useRecommendationCandidates } from './useRecommendationCandidates';
 import { useCollaborativeRecommendations } from './useCollaborativeRecommendations';
+import { useContextAvailability } from './useContextAvailability';
 import { candidateSong } from './recommendationSong';
 import { rankContextDiscovery } from './contextRanking';
 
 const EMPTY: RecommendationCandidate[] = [];
 
 export function useContextDiscovery(context: DiscoveryContext, online: boolean) {
-  const tags = useSelector(selectSourceUse(CONTEXT_TAG_USE));
-  const index = useSelector(selectSourceUse(CONTEXT_INDEX_USE));
-  const collaborator = useSelector(selectCollaborativeUsername);
+  const { tags, index, permission, availableFor } = useContextAvailability();
   const indexUrl = useSelector(selectContextIndexUrl);
   const catalogue = useCatalogStore();
   const { collectCollaborative, serverOnline } = useRecommendationCandidates();
@@ -37,7 +35,6 @@ export function useContextDiscovery(context: DiscoveryContext, online: boolean) 
   const playCounts = useSelector(selectSongPlayCounts);
   const { isTrackDownloaded, downloadedTrackCount } = useDownloadState();
   const canPrepare = useBridgePlaybackControls()?.canPrepare === true;
-  const permission = tags || index;
   const personalEligible = context === 'discovery' || permission;
   const publicQuery = useQuery({
     queryKey: [QueryKeys.ContextDiscovery, context, tags, index, index ? indexUrl : undefined],
@@ -81,7 +78,7 @@ export function useContextDiscovery(context: DiscoveryContext, online: boolean) 
   return {
     ...ranked,
     canPrepare,
-    available: permission || (context === 'discovery' && Boolean(collaborator)),
+    available: availableFor(context),
     pending: publicQuery.isFetching || personal.pending,
     incomplete: permission && Boolean(publicQuery.data?.incomplete || publicQuery.isError),
     retryAt: publicQuery.data?.retryAt,

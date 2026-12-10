@@ -119,8 +119,16 @@ export default function RecentlyPlayed({ items }: { items: RecentHomeItem[] }) {
   // screen built for this one shelf — the whole library in that order, not
   // just the dozen that fit. The list keeps its own name; the sort control is
   // what says how it is ordered.
+  //
+  // With `type: 'albums'`, which every other see-all on Home already carries.
+  // Without it the heading opened the untyped list, whose rows include artists
+  // and tracks — things this shelf never shows, and which the library index
+  // offers as collections of their own. A recently-played playlist is not in
+  // the destination, and doesn't claim to be: Playlists is a row of the
+  // library index, sorted the same way.
   const openAll = useCallback(
     () => navigation.push('libraryCollectionView', {
+      type: 'albums',
       sort: 'recent',
     }),
     [navigation]

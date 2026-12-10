@@ -16,6 +16,12 @@ jest.mock('@/features/theme/useTheme', () => ({ useTheme: () => ({ colors: {} })
 jest.mock('@/features/theme/useRadius', () => ({ useRadius: () => ({ pillFor: () => 12 }) }));
 jest.mock('@/features/theme/useIconSize', () => ({ useIconSize: () => ({ row: 18 }) }));
 jest.mock('@/features/theme/useScrollClearance', () => ({ useScrollClearance: () => 24 }));
+// Only *Tutti* can be answered here, so the four intents render dimmed. They
+// still have to move the selection: the feed they open states the reason, and
+// an inert chip would leave the user guessing at it.
+jest.mock('@/features/recommendations/useContextAvailability', () => ({
+  useContextAvailability: () => ({ tags: false, index: false, permission: false, availableFor: (context: string) => context === 'all' }),
+}));
 jest.mock('@/components/IconActionButton', () => () => null);
 jest.mock('@/components/SkeletonListRow', () => () => null);
 jest.mock('@/providers/registry/contextDiscovery', () => ({

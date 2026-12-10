@@ -23,6 +23,10 @@ jest.mock('@/features/library/useLocalFirst', () => ({
 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
+  // The collage's artwork key lives in the cover registry, which loads i18n on
+  // the way to a server adapter. The plugin is what `src/i18n.ts` hands to
+  // `use()`, and a missing one throws there.
+  initReactI18next: { type: '3rdParty', init: () => {} },
 }));
 
 jest.mock('expo-router', () => ({

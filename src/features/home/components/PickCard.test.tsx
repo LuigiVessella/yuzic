@@ -44,7 +44,10 @@ it.each([[360, 160], [390, 175], [412, 186], [900, 340]])('fits two Quick Picks 
   const grid = quickPickGrid(width);
   expect(grid.columns).toBe(2);
   expect(grid.tile).toBe(tile);
-  expect(grid.tile - grid.cover - 44 - 16).toBeGreaterThanOrEqual(60);
+  // The label spans the card. It used to share its row with a 44pt menu column,
+  // which left 60pt of a 160pt card for a title and credit to live in.
+  expect(grid.tile - 16).toBeGreaterThanOrEqual(140);
+  expect(grid.cover + 36).toBeLessThanOrEqual(grid.tile - 16);
 });
 
 it('gives scaled labels an entire Quick Picks row on a narrow phone', () => {

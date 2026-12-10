@@ -15,20 +15,10 @@ import { useIconSize } from '@/features/theme/useIconSize';
 import type { Song } from '@/domain/entities/Song';
 import { useMixPlayback } from '../hooks/useMixPlayback';
 import { useRememberHomeMix } from '../hooks/useHomeMixSelection';
-import { hasHomeArtwork } from '../homeFeed';
+import { artworkSongs } from '../mixArtwork';
 
 const PREVIEW_TRACKS = 3;
 const COLLAGE_SIZE = controlSize.mediaRowArt + spacing.lg;
-
-function artworkSongs(songs: Song[]) {
-  const seen = new Set<string>();
-  return songs.filter(song => {
-    const key = song.album.nativeId ? song.album.localId : song.localId;
-    if (seen.has(key) || !hasHomeArtwork(song.cover) && !hasHomeArtwork(song.album.cover)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, 4);
-}
 
 type Props = { sectionKey: string; refreshKey: number; songs: Song[]; pending: boolean };
 
