@@ -15,7 +15,7 @@ gli esiti della revisione che descrivono, senza certificare build successive.
 | Ultima milestone validata | **6A.6.1 PASS**, secondo la chiusura del proprietario; [report Closure](phases/Yuzic-6A.6.1-Closure-Final-Report.md) |
 | Gate storico ancora aperto | **6A.7: sorgenti validati; gate finale r4 da verificare**, [report](phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md) |
 | 6B consolidata | **Chiusa per lo scope attuale, con limiti noti**, [tre incrementi e r2](phases/Yuzic-6B-Native-Playback-Report.md) |
-| Fase corrente | **6C in sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrate (PARTIAL — collaudo device aperto)**, checkout unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal consolidamento del 2026-12-09; [chiusura 6C.3](phases/Yuzic-6C.3-Closure-20261209.md), [consolidamento operativo e APK corrente](phases/Yuzic-Single-Worktree-Test-APK-20261204.md) |
+| Fase corrente | **6C in sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrate (PARTIAL — collaudo device aperto); 6C.2B Artist/Album a code-complete sul branch (PARTIAL — collaudo device aperto)**, checkout unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal consolidamento del 2026-12-09; [chiusura 6C.3](phases/Yuzic-6C.3-Closure-20261209.md), [report 6C.2B](phases/6C.2B-Artist-Album-Visual-Completion.md), [consolidamento operativo e APK corrente](phases/Yuzic-Single-Worktree-Test-APK-20261204.md) |
 | Studio attuale e studi futuri | [Studio implementato](studio-ui.md), [studi di design](design/README.md) |
 | Milestone precedenti | [Indice dei report](phases/README.md) |
 | Handover e piani superati | [Archivio](archive/README.md) |

@@ -34,10 +34,15 @@ retains the original evidence; Artist/Album refinements remain pending.
 - Home coordinates its preview shelves before rendering. Quick Picks uses four
   compact tiles in two columns, with a single column for narrow windows or
   increased text size. Playback and the options button retain their handlers.
+  The artwork and the menu share the tile's top row and the title and credit
+  span the tile beneath it; held in a column of its own the menu cost 44pt of
+  a 160pt card and truncated those labels on a 360pt phone.
   Artwork falls back to the library album and resolves missing album-cover
   subjects; recovery of a failed image is shared with other mounted views.
 - Context chips open external discovery views with explicit musical tag
-  evidence and availability states. The mix hero
+  evidence and availability states. An intent with no source switched on is
+  dimmed like a disabled control and says so to a screen reader, but stays
+  pressable: its feed states the reason, which an inert chip cannot. The mix hero
   uses the selected recordings and their existing artwork. See
   [6C.3 implementation and verification](design/6C.3-Home-Feed-Reconstruction.md).
 - The Home header uses the existing fork logo. Other tab titles and account
