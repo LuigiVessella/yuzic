@@ -1,4 +1,4 @@
-# Roadmap corrente — 10 dicembre 2026
+# Roadmap corrente — 11 dicembre 2026
 
 Fonte corrente per sequenza, gate e decisioni. Gli snapshot precedenti sono
 nell'[archivio](../archive/README.md) e mantengono i risultati osservati allora.
@@ -10,7 +10,7 @@ prova mancante sul binario specifico.
 | 6A.6.1 Artwork Reliability | **PASS** | Chiusura acquisita dal proprietario; [Closure finale](../phases/Yuzic-6A.6.1-Closure-Final-Report.md). I precedenti PARTIAL rimangono storici. |
 | 6A.7 Final Playback Stabilization | **Sorgenti validati; gate finale r4 da verificare** | [Fixture e patch client](../phases/Yuzic-6A.7-Final-Playback-Stabilization-Report.md). r4 disponibile, hash e firma verificabili; la sola build riuscita non costituisce PASS Android finale. |
 | 6B Native Autonomous Playback | **Chiusa per lo scope attuale, con limitazioni note** | [Tre incrementi e r2](../phases/Yuzic-6B-Native-Playback-Report.md): build/install Android PASS, Repeat One/All PASS manuale del proprietario. Next esterno, glitch nero, suspend/recovery estesi, iOS e DHU non certificati da questa chiusura. |
-| 6C Studio UI 2.0 | **In sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrati; 6C.2B a code-complete sul branch** | [Chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md) — **PARTIAL**: gate JS verdi e APK `A2-test-r1` installato sul Samsung, ma il collaudo device del nuovo feed e dei casi Bridge non è eseguito. [6C.2B Artist/Album e coerenza visiva](../phases/6C.2B-Artist-Album-Visual-Completion.md) — **PARTIAL**: sorgenti a repository su `feature/6c.2b-details-visual` e gate automatici verdi, collaudo dispositivo non eseguito. Checkout operativo unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal 2026-12-09; [consolidamento, gate e APK Test](../phases/Yuzic-Single-Worktree-Test-APK-20261204.md). 6B già riconciliata PASS; la verifica visiva reale di 6C.2B resta pendente. |
+| 6C Studio UI 2.0 | **In sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrati; 6C.2B a code-complete sul branch** | [Chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md) — **PARTIAL**: gate JS verdi e APK `A2-test-r1` installato sul Samsung, ma il collaudo device del nuovo feed e dei casi Bridge non è eseguito. [6C.2B Artist/Album e coerenza visiva](../phases/6C.2B-Artist-Album-Visual-Completion.md) — **PARTIAL**: tre commit su `feature/6c.2b-details-visual`, gate automatici verdi e APK `6C.2B-test-r1` installata sul Samsung l'11 dicembre; collaudo a schermo in carico al proprietario. Checkout operativo unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal 2026-12-09; [consolidamento, gate e APK Test](../phases/Yuzic-Single-Worktree-Test-APK-20261204.md). 6B già riconciliata PASS; la verifica visiva reale di 6C.2B resta pendente. |
 | Android Auto | **Infrastruttura presente; collaudo DHU pendente** | Nessuna deduzione di compatibilità dalla sola presenza del servizio. [Studio tecnico storico](../design/CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md). |
 | Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 e 6C.3 integrate, ulteriori redesign richiedono un mandato circoscritto. |
 | Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. Le dipendenze della futura wish list unificata dal feed di contesto sono nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md). |
@@ -31,7 +31,7 @@ e i gate DHU/iOS. Dettaglio ed evidenze in
 Prossimo branch proposto: `feature/6c.2b-details-visual` dalla baseline
 `develop`, per il dettaglio Artist/Album e la verifica visiva reale.
 
-## Chiusura dell'incremento 6C.2B — 10 dicembre 2026
+## Chiusura dell'incremento 6C.2B — 11 dicembre 2026
 
 Il dettaglio Artist/Album e le rifiniture Home derivabili dal collaudo del 6
 dicembre sono su `feature/6c.2b-details-visual` dalla baseline `develop`
@@ -41,9 +41,11 @@ Expo lint, Jest (461 suite, 3.957 test), architecture 8/8, `git diff --check` e
 integrità delle patch confermata con reverse-apply su entrambe. L'APK Test
 `6C.2B-test-r1` è costruita in `build/6c2b-apk` — SHA-256
 `4614dc55d6aa5919b1ee58741b73f5b9b1e9c8e2c1eaac0b8f639f4e95057e7e`,
-`com.arinora.rawarr.test`, `2.19.1-lv.1`/59 e certificato immutati — ma non è
-installata e nessun collaudo visivo è eseguito, perché il 10 dicembre
-`adb devices` non elenca alcun telefono. Restano aperti i sette gate elencati
+`com.arinora.rawarr.test`, `2.19.1-lv.1`/59 e certificato immutati — e
+installata l'11 dicembre sull'SM-S9420 con `adb install -r`, con `versionName`,
+`versionCode` e firma ricontrollati dopo l'installazione. Il collaudo a schermo
+non è eseguito da questa sessione: il 10 dicembre `adb devices` non elencava
+telefoni e l'11 il proprietario ha riservato a sé le verifiche visive. Restano aperti i sette gate elencati
 nel report — artista esterno `Amica (con Madame)`, `Instant Crush`, chip di
 intenti, Scelte rapide, collage del mix, destinazioni di *Recenti*, artwork di
 *Ciao Baby* — insieme ai collaudi 6C.3 già pendenti su `A2-test-r1` e ai gate

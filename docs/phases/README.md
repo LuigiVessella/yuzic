@@ -2,8 +2,10 @@
 
 - [6C.2B · Artist/Album e coerenza visiva](6C.2B-Artist-Album-Visual-Completion.md):
   incremento su `feature/6c.2b-details-visual` dalla baseline `develop`;
-  **PARTIAL** — sorgenti e gate automatici verdi, collaudo dispositivo non
-  eseguito perché il 10 dicembre nessun telefono risulta collegato.
+  **PARTIAL** — sorgenti e gate automatici verdi, APK Test `6C.2B-test-r1`
+  costruita e installata sull'SM-S9420 l'11 dicembre, collaudo a schermo non
+  eseguito perché riservato al proprietario (il 10 dicembre nessun telefono era
+  collegato).
 
 - [Chiusura 6C.3 · feed Home e Bridge](Yuzic-6C.3-Closure-20261209.md):
   incremento commitato e consolidato su `develop` il 2026-12-09 con **PARTIAL**;
