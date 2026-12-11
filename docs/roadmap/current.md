@@ -65,9 +65,14 @@ e l'Android è integrato su `feature/6c.2b-details-visual` dalla baseline
 `develop` (`a8faf22e`): nessun nuovo branch, nessun push, nessun merge su
 `master`, nessun tag, nessun bump — `2.19.1-lv.1`/versionCode 59 e identità
 `com.arinora.rawarr.test` immutati. Esito **SOURCE PASS · collaudo device
-aperto · nessun Get reale inviato**. Verdi TypeScript, Expo lint, Jest (466
+aperto · nessun Get reale inviato**. Quattro commit locali (`05f82362`,
+`9c1c2e6a`, `2d01e38f`, `e9dca3b5`). Verdi TypeScript, Expo lint, Jest (466
 suite, 4.090 test), architecture 8/8, `git diff --check` e integrità delle patch
-confermata con reverse-apply su entrambe. La capacità del Hub è letta da
+confermata con reverse-apply su entrambe. L'APK Test `W1-test-r1` è costruita da
+sorgenti puliti (`dirty: false`) in `build/w1-apk/` — SHA-256
+`5a4139acc0532cf77ac5fbbc28b874dcc7d16ee815376edfd260c14d36ae4e8c` — ma non è
+installata: nessun telefono collegato a fine sessione, quindi il puntatore
+`build/current-test-apk.json` resta su `6C.2B-test-r1`. La capacità del Hub è letta da
 `GET /v1/health`, mai dedotta dalla presenza della rotta; la chiave di
 idempotenza è scritta prima che la richiesta parta e letta indietro dopo un
 timeout; un album è un Get per traccia, aggregato sul telefono. Da questo PC

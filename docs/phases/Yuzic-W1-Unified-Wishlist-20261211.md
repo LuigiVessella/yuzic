@@ -2,7 +2,11 @@
 
 Branch `feature/6c.2b-details-visual`, dalla baseline `develop` (`a8faf22e`).
 Nessun push, nessun merge su `master`, nessun tag, nessun bump: `2.19.1-lv.1` /
-versionCode 59 e identità `com.arinora.rawarr.test` sono invariati.
+versionCode 59 e identità `com.arinora.rawarr.test` sono invariati. Quattro commit
+locali, in questo ordine: `05f82362` (contratto e capacità lato provider),
+`9c1c2e6a` (registrazione persistente della Get, ciclo di vita e watcher),
+`2d01e38f` (foglio di revisione, registry e rotte di accesso), `e9dca3b5`
+(documentazione).
 **Esito: SOURCE PASS · COLLAUDO SU DISPOSITIVO APERTO · GET REALE NON ESEGUITO.**
 I sorgenti sono a repository e i gate automatici sono verdi. L'APK Test è
 costruita e registrata, non installata: nessun telefono era collegato a fine
@@ -145,6 +149,8 @@ come prova raccolta da questo checkout.
 | Architecture `npm run architecture:check` | **8/8 verde** (`build/w1-arch-5.txt`) |
 | `patch-package` + reverse-apply | **verde** su entrambe le patch (`build/w1-patch-4.txt`, `build/w1-reverse-4.txt`) |
 | `git diff --check` | **verde** (`build/w1-diffcheck.txt`) |
+| APK Test `W1-test-r1` | **costruita** in `build/w1-apk/` — SHA-256 `5a4139acc0532cf77ac5fbbc28b874dcc7d16ee815376edfd260c14d36ae4e8c`, `com.arinora.rawarr.test`, `2.19.1-lv.1-test`/59, firmato con il certificato Test esistente e con `dirty: false`, cioè da solo codice commitato (`build/w1-apk-logs/apk-build.txt`) |
+| Installazione | **non eseguita**: nessun telefono collegato a fine sessione; il puntatore corrente resta `6C.2B-test-r1` finché la W1 non è installata |
 | Reachability del Bridge | HTTPS su 8447/8448, `401 UNAUTHORIZED` su health, GET e POST di acquisizione |
 | Get reale di produzione | **non eseguita** (fuori mandato: §7) |
 | Collaudo su dispositivo | **PENDING** in carico al proprietario |
