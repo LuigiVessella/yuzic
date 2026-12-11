@@ -17,6 +17,9 @@ export interface SongExternalActionContext extends BaseActionContext {
   isInLibrary: boolean;
   canDownload: boolean;
   canDownloadTrack: boolean;
+  /** The bridge in front of this listener acquires on its own, which is a
+   *  destination even with no downloader connected (`useHubStatus`). */
+  hubGet: boolean;
   handlers: {
     play: () => void;
     preview: () => void;
@@ -75,7 +78,7 @@ export const songExternalActions: ActionDef<Ctx>[] = [
     label: ctx => ctx.t('externalAlbum.menu.getSong'),
     icon: ctx => React.createElement(Download, { size: iconSize.loader, color: ctx.colors.secondary }),
     trailing: ctx => chevron(ctx.colors.placeholder),
-    visible: ctx => !ctx.isInLibrary && ctx.canDownloadTrack,
+    visible: ctx => !ctx.isInLibrary && (ctx.canDownloadTrack || ctx.hubGet),
     invoke: ctx => ctx.handlers.openTrackGet(),
   },
   {
@@ -83,7 +86,7 @@ export const songExternalActions: ActionDef<Ctx>[] = [
     label: ctx => ctx.t('externalAlbum.menu.get'),
     icon: ctx => React.createElement(CloudDownload, { size: iconSize.loader, color: ctx.colors.secondary }),
     trailing: ctx => chevron(ctx.colors.placeholder),
-    visible: ctx => !ctx.isInLibrary && ctx.canDownload && !!ctx.song.album.nativeId,
+    visible: ctx => !ctx.isInLibrary && !!ctx.song.album.nativeId && (ctx.canDownload || ctx.hubGet),
     invoke: ctx => ctx.handlers.openAlbumGet(),
   },
   // The same two rows the library sheet offers, and they mean the same thing

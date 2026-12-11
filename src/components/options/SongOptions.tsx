@@ -237,8 +237,8 @@ const ExternalSongOptionsSheet = forwardRef<BottomSheetModal, ExternalSongOption
           }
         />
 
-        <GetReviewSheet album={albumBase} sheetRef={downloadSheetRef} />
-        <GetReviewSheet album={albumBase} track={track} sheetRef={trackDownloadSheetRef} />
+        <GetReviewSheet album={albumBase} wantOrigin="search" sheetRef={downloadSheetRef} />
+        <GetReviewSheet album={albumBase} track={track} wantOrigin="search" sheetRef={trackDownloadSheetRef} />
       </>
     );
   }

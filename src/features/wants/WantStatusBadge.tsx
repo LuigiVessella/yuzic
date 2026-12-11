@@ -25,9 +25,18 @@ export default function WantStatusBadge({ status }: { status: WantStatus }) {
 
   if (status.kind === 'saved') return null;
 
+  // A failure has a reason and the reason is the part a listener can act on:
+  // "no source has this track" and "the download failed" are different news
+  // under the same icon, and the row already says *failed* through its colour
+  // and glyph. The key is built at runtime from the hub's closed code set, which
+  // is the one place a `defaultValue` belongs — so a code this version has no
+  // copy for falls back to the plain state instead of printing the key.
+  const reason = status.kind === 'failed' && status.errorCode
+    ? t(`wants.errors.${status.errorCode}`, { defaultValue: '' })
+    : '';
   const label = status.kind === 'downloading'
     ? t('wants.status.downloading', { progress: status.progress })
-    : t(`wants.status.${status.kind}`);
+    : reason || t(`wants.status.${status.kind}`);
 
   const color = status.kind === 'failed'
     ? statusColor.destructive
@@ -37,7 +46,7 @@ export default function WantStatusBadge({ status }: { status: WantStatus }) {
 
   return (
     <View testID={`want-status-${status.kind}`} style={styles.badge}>
-      {status.kind === 'queued' || status.kind === 'downloading' || status.kind === 'processing' ? (
+      {status.kind === 'queued' || status.kind === 'searching' || status.kind === 'downloading' || status.kind === 'processing' ? (
         <SpinningLoaderCircle size={icons.badge} color={color} />
       ) : status.kind === 'arrived' ? (
         <CheckCircle size={icons.badge} color={color} />

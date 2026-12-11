@@ -25,6 +25,7 @@ export default function WantGetSheet({ want, onClose }: { want: Want; onClose: (
       album={wantAlbum(want)}
       track={want.unit === 'track' ? wantTrack(want) : undefined}
       wantLocalId={want.localId}
+      wantOrigin={want.origin}
       sheetRef={sheetRef}
       onDismiss={onClose}
     />

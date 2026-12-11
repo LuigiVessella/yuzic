@@ -117,7 +117,7 @@ function songExternalCtx(overrides: Partial<SongExternalActionContext> = {}): So
       artist: { name: 'An Artist' },
     } as SongExternalActionContext['song'],
     t, colors: { secondary: '#000', placeholder: '#999' }, close: noop, canPlay: true, canPreview: false,
-    isWanted: false, isInLibrary: false, canDownload: false, canDownloadTrack: false,
+    isWanted: false, isInLibrary: false, canDownload: false, canDownloadTrack: false, hubGet: false,
     handlers: { play: noop, preview: noop, toggleWant: noop, openAlbumGet: noop, openTrackGet: noop, goToAlbum: noop, goToArtist: noop },
     ...overrides,
   };
@@ -136,6 +136,13 @@ describe('songExternalActions', () => {
       canPreview: true, canDownload: true, canDownloadTrack: true,
     })).map(a => a.id);
     expect(ids).toEqual(['play', 'preview', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+  });
+
+  // The hub is not a downloader in the registry, so without these rows a
+  // listener whose bridge acquires on its own sees no way to ask for it.
+  it('offers both Get rows to a bridge-only listener', () => {
+    const ids = resolveActions(songExternalActions, songExternalCtx({ hubGet: true })).map(a => a.id);
+    expect(ids).toEqual(['play', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
   });
 
   it('keeps album actions hidden when a single track has no album id', () => {
@@ -226,7 +233,7 @@ function albumExternalCtx(overrides: Partial<AlbumExternalActionContext> = {}): 
     kind: 'album', origin: 'external',
     album: { localId: 'local:album:ext:deezer:1' } as AlbumExternalActionContext['album'],
     t, colors: { secondary: '#000', muted: '#333', placeholder: '#999' }, close: noop,
-    status: { kind: 'none' }, isWanted: false, canDownload: false,
+    status: { kind: 'none' }, isWanted: false, canDownload: false, hubGet: false,
     // Nothing identifies this stub publicly and it names no artist, so the
     // three record-level rows stay out unless a test asks for them.
     webSourceNameKey: null, canGoToArtist: false,
@@ -253,6 +260,17 @@ describe('albumExternalActions', () => {
     const ids = resolveActions(albumExternalActions, albumExternalCtx({ canDownload: false })).map(a => a.id);
     expect(ids).toContain('noServiceConnected');
     expect(ids).not.toContain('get');
+  });
+
+  /**
+   * A bridge that acquires on its own is a destination, so Get has somewhere to
+   * go with no downloader connected — and saying "no service connected" to that
+   * listener would hide the one row that answers.
+   */
+  it('offers Get on the hub alone, and only then stops calling it ungettable', () => {
+    const ids = resolveActions(albumExternalActions, albumExternalCtx({ hubGet: true })).map(a => a.id);
+    expect(ids).toContain('get');
+    expect(ids).not.toContain('noServiceConnected');
   });
 
   /**

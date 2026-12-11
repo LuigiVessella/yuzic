@@ -15,6 +15,9 @@ export interface AlbumExternalActionContext extends BaseActionContext {
   status: ExternalAlbumStatus;
   isWanted: boolean;
   canDownload: boolean;
+  /** The bridge in front of this listener acquires on its own, so a Get has a
+   *  destination even with no downloader connected (`useHubStatus`). */
+  hubGet: boolean;
   /** i18n key naming the source this record has a public page on, or null when
    *  nothing identifies it publicly — see `providers/registry/sourceLinks`. */
   webSourceNameKey: string | null;
@@ -75,7 +78,7 @@ export const albumExternalActions: ActionDef<Ctx>[] = [
     label: ctx => ctx.t('externalAlbum.menu.get'),
     icon: ctx => React.createElement(CloudDownload, { size: sz, color: ctx.colors.secondary }),
     trailing: ctx => React.createElement(ChevronRight, { size: iconSize.inline, color: ctx.colors.placeholder, style: { marginLeft: spacing.xs } }),
-    visible: ctx => ctx.status.kind === 'none' && ctx.canDownload,
+    visible: ctx => ctx.status.kind === 'none' && (ctx.canDownload || ctx.hubGet),
     invoke: ctx => ctx.handlers.openGet(),
   },
   {
@@ -83,7 +86,7 @@ export const albumExternalActions: ActionDef<Ctx>[] = [
     label: ctx => ctx.t('externalAlbum.menu.noServiceConnected'),
     icon: ctx => React.createElement(CloudDownload, { size: sz, color: ctx.colors.muted }),
     labelColor: ctx => ctx.colors.muted,
-    visible: ctx => ctx.status.kind === 'none' && !ctx.canDownload,
+    visible: ctx => ctx.status.kind === 'none' && !ctx.canDownload && !ctx.hubGet,
     invoke: () => promptConnectDownloader('album'),
   },
   // Below the ownership rows, the same three a library album's sheet ends on:

@@ -33,6 +33,10 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaView: View };
 });
 
+// Stopping a hub Get reports through a toast, and the toast host pulls in
+// gesture-handler, which this suite does not transform.
+jest.mock('@/components/toast', () => ({ notify: { success: jest.fn(), info: jest.fn(), error: jest.fn() } }));
+
 // Captures what each row hands the image layer, which is where the one
 // picture rule takes over.
 const mockMediaImage = jest.fn();
@@ -55,11 +59,12 @@ jest.mock('@/components/DetailHeader', () => {
 jest.mock('@/components/options/WantOptions', () => {
   const { Text, View } = require('react-native');
   return {
-    WantOptions: ({ onSearch, onRemove, onOpen, onGet }: any) => (
+    WantOptions: ({ onSearch, onRemove, onOpen, onGet, onCancel }: any) => (
       <View testID="want-options-sheet">
         <Text testID="want-option-search" onPress={onSearch}>search</Text>
         <Text testID="want-option-open" onPress={onOpen}>open</Text>
         <Text testID="want-option-get" onPress={onGet}>get</Text>
+        <Text testID="want-option-cancel" onPress={onCancel}>cancel</Text>
         <Text testID="want-option-remove" onPress={onRemove}>remove</Text>
       </View>
     ),

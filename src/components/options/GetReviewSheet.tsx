@@ -1,5 +1,5 @@
 import { spacing, stateLayer, typography } from '@/constants/design';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from '@/components/Text';
 import {
@@ -8,21 +8,21 @@ import {
 } from '@gorhom/bottom-sheet';
 import { useSelector, useDispatch } from 'react-redux';
 
-import SpinningLoaderCircle from '@/components/SpinningLoaderCircle';
 import { renderBackdrop } from '@/components/BottomSheetBackdrop';
 import { useTheme } from '@/features/theme/useTheme';
-import { useIconSize } from '@/features/theme/useIconSize';
 import { useRadius } from '@/features/theme/useRadius';
 import { useTranslation } from 'react-i18next';
 import {
   useDownloaderStates,
   type DownloaderId,
   type DownloaderState,
-  type QualityProfile,
 } from '@/features/downloaders/registry';
-import { useAlbumTrackLoader } from '@/features/downloaders/albumTracks';
+import { useAlbumTrackLoader, useAlbumSongLoader } from '@/features/downloaders/albumTracks';
 import { runGet } from '@/features/downloaders/runGet';
 import { useExternalAlbumStatus } from '@/features/downloaders/useExternalAlbumStatus';
+import { HUB_CHOICE, useHubGetAction } from '@/features/wants/useHubGetAction';
+import { hubItemsFromSongs } from '@/features/wants/hubGet';
+import { providerIdentityOf } from '@/providers/integration/externalStreaming/providerIdentity';
 import { setDefaultProvider, setDefaultQualityProfileId } from '@/state/redux/slices/downloadersSlice';
 import {
   selectDefaultProviderForActiveServer,
@@ -30,8 +30,9 @@ import {
 } from '@/state/redux/selectors/downloadersSelectors';
 import { selectActiveServer, selectActiveServerId } from '@/state/redux/selectors/serversSelectors';
 import { selectIsWanted } from '@/state/redux/selectors/wantsSelectors';
-import { setWantJobRef } from '@/state/redux/slices/wantsSlice';
+import { setWantJobRef, type WantOrigin } from '@/state/redux/slices/wantsSlice';
 import type { Album } from '@/domain/entities/Album';
+import type { ExternalIds } from '@/domain/identity/ExternalIds';
 import {
   OptionSheetDivider,
   OptionSheetHeader,
@@ -43,12 +44,20 @@ import {
   useOptionSheetContentStyle,
 } from './OptionSheetPrimitives';
 import RadioMark from './RadioMark';
+import { QualityProfileRows, useQualityProfiles } from './QualityProfiles';
 import Touchable from '@/components/Touchable';
 
 interface Props {
   album: Album;
-  /** When set, the sheet requests this single track instead of the whole album. */
-  track?: { title: string; artist: string };
+  /**
+   * When set, the sheet requests this single track instead of the whole album.
+   *
+   * `externalIds` is what makes a Hub Get possible for it: the hub addresses a
+   * track by a provider id rather than by a name. A track want saved before ids
+   * were stored, or one typed in by hand, has none, so it can still be fetched by
+   * a downloader — which searches by name — and simply goes without the hub row.
+   */
+  track?: { title: string; artist: string; localId?: Album['localId']; externalIds?: ExternalIds; durationMs?: number };
   /**
    * The want this Get belongs to, when the sheet was opened from one.
    *
@@ -57,6 +66,15 @@ interface Props {
    * track want's row could never show its job; naming it here is that way.
    */
   wantLocalId?: Album['localId'];
+  /**
+   * Where a want created by a hub Get came from.
+   *
+   * A hub Get is recorded on a want, because that is the only thing in the app
+   * that survives the response, so confirming one for an entity that was never
+   * saved saves it. That is a decision rather than a fact about origin, so the
+   * caller that knows where it was tapped says; `manual` is the honest default.
+   */
+  wantOrigin?: WantOrigin;
   /** Told when the sheet closes, so a caller that mounted it on demand can
    *  unmount it again rather than leaving it in the tree. */
   onDismiss?: () => void;
@@ -69,15 +87,14 @@ interface Props {
  * job, never a hidden default. Any provider choice made here is a
  * request-only override unless the user explicitly flips "save as default".
  */
-const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss, sheetRef }) => {
+const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, wantOrigin, onDismiss, sheetRef }) => {
   const { t } = useTranslation();
   const { colors, palette } = useTheme();
-  const icons = useIconSize();
   const rad = useRadius();
   const dispatch = useDispatch();
 
   const unit: 'album' | 'track' = track ? 'track' : 'album';
-  const localId = wantLocalId ?? (track ? undefined : album.localId);
+  const localId = wantLocalId ?? (track ? track.localId : album.localId);
   const isWanted = useSelector(localId ? selectIsWanted(localId) : () => false);
   const activeServer = useSelector(selectActiveServer);
   const activeServerId = useSelector(selectActiveServerId);
@@ -87,6 +104,18 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
 
   const downloaders = useDownloaderStates();
   const loadAlbumTracks = useAlbumTrackLoader();
+  const loadAlbumSongs = useAlbumSongLoader();
+  // The hub is a destination in this same review, not a downloader in the
+  // registry: it has no queue and no settings of its own, only the bridge the
+  // listener configured and what that bridge says it can acquire.
+  const hub = useHubGetAction(localId);
+  // A track Get is addressed by the provider id the catalogue gave it, so a
+  // single track with none has nothing the hub could look up: not a mistyped
+  // name, not a title. Hiding the row says that where a toast after the tap
+  // would only apologise for it. An album Get loads its tracks on confirmation,
+  // so its addressability is not knowable here — and a partly-addressable album
+  // is still worth asking for track by track.
+  const hubOffered = hub.available && (unit === 'album' || providerIdentityOf(track?.externalIds) !== null);
   const albumStatus = useExternalAlbumStatus(track ? null : album);
   const alreadyRequested = !track && albumStatus.kind !== 'none';
   // A downloader appears only if it can take the unit being asked for. Lidarr
@@ -103,7 +132,7 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recompute only when the sheet's inputs change, not on every downloader-state tick
     [savedDefaultId, available.map((d) => d.def.id).join(',')]
   );
-  const [selectedId, setSelectedId] = useState<DownloaderId | null>(initialSelection);
+  const [selectedId, setSelectedId] = useState<DownloaderId | typeof HUB_CHOICE | null>(initialSelection);
   // Keep the selection in step with the sheet's target unit/default when it
   // changes underneath an already-mounted sheet (e.g. reused across rows).
   const [lastInitialSelection, setLastInitialSelection] = useState(initialSelection);
@@ -118,40 +147,14 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
   const sheetContent = useOptionSheetContentStyle();
 
   const selected = available.find((d) => d.def.id === selectedId) ?? null;
+  const isHub = selectedId === HUB_CHOICE;
+  const hubBusy = isHub && hub.pending;
 
   // A quality profile is offered only for an album Get, and only by a
   // downloader that declares profiles. Fetched lazily once that downloader is
   // chosen and pre-filled from the saved default; changing it here is
   // request-only unless "save as default" is checked.
-  const showQualityProfile = unit === 'album' && !!selected?.def.getQualityProfiles;
-  const [qualityProfiles, setQualityProfiles] = useState<QualityProfile[]>([]);
-  const [qualityProfilesLoading, setQualityProfilesLoading] = useState(false);
-  const [selectedQualityProfileId, setSelectedQualityProfileId] = useState<number | undefined>(
-    savedDefaultQualityProfileId
-  );
-
-  useEffect(() => {
-    const getQualityProfiles = selected?.def.getQualityProfiles;
-    if (!showQualityProfile || !selected || !getQualityProfiles) {
-      return;
-    }
-    setSelectedQualityProfileId(savedDefaultQualityProfileId);
-    let cancelled = false;
-    setQualityProfilesLoading(true);
-    getQualityProfiles(selected.config)
-      .then((profiles) => {
-        if (!cancelled) setQualityProfiles(profiles);
-      })
-      .catch(() => {
-        if (!cancelled) setQualityProfiles([]);
-      })
-      .finally(() => {
-        if (!cancelled) setQualityProfilesLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [showQualityProfile, selected, savedDefaultQualityProfileId]);
+  const profiles = useQualityProfiles(unit, selected, savedDefaultQualityProfileId);
 
   const handleGet = (downloader: DownloaderState) => {
     if (alreadyRequested) return;
@@ -168,8 +171,8 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
       // The quality profile follows the same explicit toggle — a
       // bumped-for-this-Get profile only becomes the new default when the
       // user asked to keep it, same as the provider itself.
-      if (showQualityProfile && activeServerId) {
-        dispatch(setDefaultQualityProfileId({ serverId: activeServerId, qualityProfileId: selectedQualityProfileId }));
+      if (profiles.visible && activeServerId) {
+        dispatch(setDefaultQualityProfileId({ serverId: activeServerId, qualityProfileId: profiles.id }));
       }
     }
 
@@ -177,7 +180,7 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
       downloader,
       album,
       track,
-      qualityProfileId: showQualityProfile ? selectedQualityProfileId : undefined,
+      qualityProfileId: profiles.visible ? profiles.id : undefined,
       loadTracks: loadAlbumTracks,
       t,
     }).then(started => {
@@ -191,6 +194,43 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
         }));
       }
     });
+  };
+
+  /**
+   * The same confirmation, sent to the hub.
+   *
+   * An album is one Get per track and nothing else: the hub's lifecycle moves on
+   * a track's provider id, so an album-sized request would have no state to
+   * report and no key to recover. The row's badge is derived from the batch, which
+   * is why an album can be half-downloaded and say so.
+   */
+  const handleHubGet = () => {
+    if (!localId || hub.pending) return;
+    // As with a downloader: the review ends at the confirm tap, and what follows
+    // reports through the row and the toasts.
+    sheetRef.current?.dismiss();
+    void hub.confirm(track
+      ? {
+        localId,
+        unit: 'track',
+        title: track.title,
+        artist: track.artist,
+        album: album.title,
+        cover: album.cover,
+        origin: wantOrigin ?? 'manual',
+        externalIds: track.externalIds,
+        durationMs: track.durationMs,
+      }
+      : {
+        localId,
+        unit: 'album',
+        title: album.title,
+        artist: album.artist.name,
+        cover: album.cover,
+        origin: wantOrigin ?? 'album-page',
+        externalIds: album.externalIds,
+        tracks: async () => hubItemsFromSongs(album, await loadAlbumSongs(album)),
+      });
   };
 
   const headerTitle = track ? track.title : album.title;
@@ -237,34 +277,19 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
           );
         })}
 
-        {/*
-         * Quality-profile override slot — request-only unless "save as
-         * default" is checked below. Only rendered for an album Get with a
-         * downloader that declares quality profiles.
-         */}
-        {showQualityProfile && (
-          <>
-            <OptionSheetSectionLabel label={t('externalAlbum.review.qualityProfile')} />
-            {qualityProfilesLoading ? (
-              <View style={styles.qualityLoading}>
-                <SpinningLoaderCircle size={icons.row} color={colors.subtext} />
-              </View>
-            ) : (
-              qualityProfiles.map((profile) => {
-                const isProfileSelected = selectedQualityProfileId === profile.id;
-                return (
-                  <OptionSheetRow
-                    key={profile.id}
-                    label={profile.name}
-                    onPress={() => setSelectedQualityProfileId(profile.id)}
-                    labelColor={isProfileSelected ? colors.secondary : undefined}
-                    trailing={<RadioMark selected={isProfileSelected} />}
-                  />
-                );
-              })
-            )}
-          </>
+        {hubOffered && (
+          <OptionSheetRow
+            label={t('externalAlbum.review.hub')}
+            description={t('externalAlbum.review.hubDescription')}
+            onPress={() => setSelectedId(HUB_CHOICE)}
+            labelColor={isHub ? colors.secondary : undefined}
+            trailing={<RadioMark selected={isHub} />}
+          />
         )}
+
+        {/* Quality-profile override slot — request-only unless "save as
+            default" is checked below, and drawn only when it applies. */}
+        <QualityProfileRows choice={profiles} />
 
         <OptionSheetDivider />
 
@@ -304,16 +329,20 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
           style={[
             styles.getButton,
             { backgroundColor: colors.secondary, borderRadius: rad.card },
-            (!selected || alreadyRequested) && styles.getButtonDisabled,
+            (!isHub && !selected) || alreadyRequested || hubBusy
+              ? styles.getButtonDisabled
+              : undefined,
           ]}
-          onPress={() => selected && handleGet(selected)}
-          disabled={!selected || alreadyRequested}
+          onPress={() => (isHub ? handleHubGet() : selected && handleGet(selected))}
+          disabled={(!isHub && !selected) || alreadyRequested || hubBusy}
         >
           {/* Knocked out of the filled button, so it needs the page colour
               itself — `colors.background` is transparent over a background
               image, which left the button with no label at all. */}
           <Text style={[styles.getButtonLabel, { color: palette.background }]}>
-            {alreadyRequested
+            {hubBusy
+              ? t('externalAlbum.review.hubRequested')
+              : alreadyRequested
               ? albumStatus.kind === 'in_library'
                 ? t('externalAlbum.menu.inLibrary')
                 : t(`wants.status.${albumStatus.kind}`, { progress: albumStatus.kind === 'downloading' ? albumStatus.progress : undefined })
@@ -328,10 +357,6 @@ const GetReviewSheet: React.FC<Props> = ({ album, track, wantLocalId, onDismiss,
 export default GetReviewSheet;
 
 const styles = StyleSheet.create({
-  qualityLoading: {
-    paddingVertical: spacing.roomy,
-    alignItems: 'center',
-  },
   requestingRow: {
     marginTop: spacing.sm,
   },

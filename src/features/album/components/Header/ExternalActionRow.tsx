@@ -34,7 +34,7 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
   const { playSongInCollection, playSongs } = usePlayingActions();
   const { album, songs, playability, externalStatus: albumStatus } = model;
   const downloadSheetRef = useSheetRef();
-  const { isWanted, toggle: toggleWant } = useWantToggle(album?.localId, 'album', 'artist-page');
+  const { isWanted, toggle: toggleWant } = useWantToggle(album?.localId, 'album', 'album-page');
 
   const previewSongs = useMemo(() => playableSongs(songs, playability).filter(song => song.contentKind === 'preview'), [songs, playability]);
   const librarySongs = useMemo(() => songs.filter(song => song.provenance.origin === 'server'), [songs]);
@@ -133,7 +133,7 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
         </DetailCircleAction>
       </DetailActionRow>
 
-      <GetReviewSheet album={album} sheetRef={downloadSheetRef} />
+      <GetReviewSheet album={album} wantOrigin="album-page" sheetRef={downloadSheetRef} />
     </>
   );
 }

@@ -51,6 +51,13 @@ jest.mock('@/features/connectivity/useServerReachable', () => ({
   useServerReachable: () => true,
 }));
 
+// The Get row asks the bridge whether it acquires, and that read holds off
+// while the phone is offline — the same NetInfo seam, so the same stub: online
+// and reachable, which is the state where the capability question gets asked.
+jest.mock('@react-native-community/netinfo', () =>
+  require('@react-native-community/netinfo/jest/netinfo-mock.js')
+);
+
 const mockDispatch = jest.fn();
 
 jest.mock('react-redux', () => ({

@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import type { Album } from '@/domain/entities/Album';
 import type { AlbumDetail } from '@/domain/entities/Detail';
+import type { Song } from '@/domain/entities/Song';
 import { useApi } from '@/providers/registry/useApi';
 import { ALL_SOURCES } from '@/features/sources/registry';
 import { QueryKeys } from '@/state/query/queryKeys';
@@ -24,6 +25,33 @@ const CATALOGUE_ALBUM_STALE_MS = 1000 * 60 * 60 * 24;
  * them to send. A cached album costs no request.
  */
 export function useAlbumTrackLoader(): (album: Album) => Promise<{ title: string; artist: string }[]> {
+  const loadDetail = useAlbumDetailLoader();
+  return useCallback(async (album: Album) => {
+    const detail = await loadDetail(album);
+    return (detail?.songs ?? []).map(song => ({
+      title: song.title,
+      artist: song.artist.name || album.artist.name,
+    }));
+  }, [loadDetail]);
+}
+
+/**
+ * The same tracks with their identities intact.
+ *
+ * The loader above hands a downloader `{ title, artist }`, which is all a
+ * Soulseek search is built from. A Hub acquisition is addressed by a provider id
+ * rather than by a name — that is the whole of its idempotency story — so an
+ * album sent to the Hub needs the ids the catalogue gave, and needs them per
+ * track rather than per album. Same query, same cache key, more of the record
+ * kept.
+ */
+export function useAlbumSongLoader(): (album: Album) => Promise<Song[]> {
+  const loadDetail = useAlbumDetailLoader();
+  return useCallback(async (album: Album) => (await loadDetail(album))?.songs ?? [], [loadDetail]);
+}
+
+/** The album's track list, from wherever the album itself came from. */
+function useAlbumDetailLoader(): (album: Album) => Promise<AlbumDetail | null> {
   const api = useApi();
   const queryClient = useQueryClient();
   const serverId = useSelector(selectActiveServerId);
@@ -45,9 +73,6 @@ export function useAlbumTrackLoader(): (album: Album) => Promise<{ title: string
         staleTime: staleTime.albums,
       });
     }
-    return (detail?.songs ?? []).map(song => ({
-      title: song.title,
-      artist: song.artist.name || album.artist.name,
-    }));
+    return detail;
   }, [api, queryClient, serverId, sourceUrls]);
 }

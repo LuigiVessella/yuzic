@@ -11,6 +11,7 @@ import EmptyState from '@/components/EmptyState';
 import ListControls from '@/components/ListControls';
 import WantsPickSheet, { type WantsPickHandle, type WantsPickOption } from './WantsFiltersSheet';
 import { WantOptions } from '@/components/options/WantOptions';
+import { useHubCancel } from './useHubCancel';
 import LibraryItem from '@/features/library/components/Items/LibraryItem';
 import { gridItemWidth, libraryGutter, GRID_SPACING } from '@/features/library/layout';
 import { useGridColumns } from '@/features/layout/useGridColumns';
@@ -148,6 +149,11 @@ const WantsScreen: React.FC = () => {
     dispatch(removeWant({ serverId: activeServerId, localId: want.localId }));
   }, [dispatch, activeServerId]);
 
+  // Removing the want and stopping the hub are different news: one forgets the
+  // row, the other calls off a job that may be moving a file. Both are offered,
+  // and Remove never stands in for the second.
+  const cancelHub = useHubCancel();
+
   const goToSearch = useCallback(() => {
     router.navigate('/(home)/(tabs)/(search)/search');
   }, [router]);
@@ -265,6 +271,7 @@ const WantsScreen: React.FC = () => {
           onClose={() => setOptionsFor(null)}
           onOpen={() => open(optionsFor)}
           onGet={() => setGetFor(optionsFor)}
+          onCancel={() => void cancelHub(optionsFor)}
           onSearch={goToSearch}
           onRemove={() => handleRemove(optionsFor)}
         />

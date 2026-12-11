@@ -125,9 +125,24 @@ jest.mock('@/features/downloaders/registry', () => ({
 }));
 
 const mockLoadAlbumTracks = jest.fn();
+const mockLoadAlbumSongs = jest.fn(async () => [] as never[]);
 jest.mock('@/features/downloaders/albumTracks', () => ({
   useAlbumTrackLoader: () => mockLoadAlbumTracks,
+  useAlbumSongLoader: () => mockLoadAlbumSongs,
 }));
+
+/**
+ * The hub as the sheet sees it: a destination with a capability, a pending flag
+ * and a confirm. The real hook reads the bridge connection and the health cache,
+ * neither of which this sheet's behaviour is about — `useHubGetAction`'s own
+ * decisions are tested where they live.
+ */
+let mockHub = { available: false, pending: false, confirm: jest.fn() };
+jest.mock('@/features/wants/useHubGetAction', () => ({
+  HUB_CHOICE: 'unified-hub',
+  useHubGetAction: () => mockHub,
+}));
+afterEach(() => { mockHub = { available: false, pending: false, confirm: jest.fn() }; });
 
 const externalAlbum: Album = {
   localId: 'local:album:ext:deezer:ext1' as Album['localId'],
@@ -474,6 +489,104 @@ describe('GetReviewSheet with a downloader that takes only tracks', () => {
       'externalAlbum.download.errors.soulsync.no_tracks',
       { id: expect.any(String) }
     );
+  });
+});
+
+/**
+ * The hub half of the review: the row appears only when the bridge says it
+ * acquires, and confirming it is a per-track ask rather than a downloader job.
+ */
+describe('GetReviewSheet with the Unified Hub', () => {
+  beforeEach(() => {
+    mockDownloaderStates.mockReset().mockReturnValue(makeDownloaderStates());
+    mockIsWanted.mockReset().mockReturnValue(false);
+    mockDispatch.mockClear();
+    // Tracks are loaded only when a hub Get is confirmed, so an implementation
+    // left over from the test before would make "not called" mean nothing.
+    mockLoadAlbumSongs.mockReset().mockResolvedValue([]);
+    mockState = {
+      servers: { activeServer: { id: 'server-1', serverUrl: 'My Server' }, activeServerId: 'server-1' },
+      downloaders: { defaultsByServer: {} },
+    };
+  });
+
+  it('offers the hub only to a bridge that says it will acquire', async () => {
+    const hidden = await render(<GetReviewSheet album={externalAlbum} sheetRef={{ current: null } as any} />);
+    expect(hidden.queryByText('externalAlbum.review.hub')).toBeNull();
+
+    mockHub = { available: true, pending: false, confirm: jest.fn() };
+    const shown = await render(<GetReviewSheet album={externalAlbum} sheetRef={{ current: null } as any} />);
+    expect(shown.getByText('externalAlbum.review.hub')).toBeTruthy();
+  });
+
+  it('confirms a Get with no downloader connected, because the hub is the service', async () => {
+    mockDownloaderStates.mockReturnValue([]);
+    mockHub = { available: true, pending: false, confirm: jest.fn() };
+    mockLoadAlbumSongs.mockResolvedValue([
+      { title: 'First', artist: { name: 'External Artist' }, durationSeconds: 240, externalIds: { deezerId: '1' } },
+    ] as never);
+    const view = await render(<GetReviewSheet album={externalAlbum} sheetRef={{ current: null } as any} />);
+
+    await fireEvent.press(view.getByText('externalAlbum.review.hub'));
+    await fireEvent.press(view.getByText('externalAlbum.menu.get'));
+
+    const subject = mockHub.confirm.mock.calls[0][0];
+    expect(subject).toMatchObject({ unit: 'album', title: 'External Album', origin: 'album-page' });
+    // The tracks are loaded at confirmation, not when the sheet opens: a shelf
+    // row has no track list in memory and the hub needs one per track.
+    expect(await subject.tracks()).toEqual([
+      { title: 'First', artist: 'External Artist', album: 'External Album', durationMs: 240_000, externalIds: { deezerId: '1' } },
+    ]);
+  });
+
+  it('sends one track, with its identity, when a track was the subject', async () => {
+    mockHub = { available: true, pending: false, confirm: jest.fn() };
+    const view = await render(
+      <GetReviewSheet
+        album={externalAlbum}
+        track={{ title: 'First', artist: 'External Artist', localId: externalAlbum.localId, externalIds: { deezerId: '9' } }}
+        sheetRef={{ current: null } as any}
+      />
+    );
+
+    await fireEvent.press(view.getByText('externalAlbum.review.hub'));
+    await fireEvent.press(view.getByText('externalAlbum.menu.getSong'));
+
+    expect(mockHub.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      unit: 'track', title: 'First', externalIds: { deezerId: '9' }, origin: 'manual',
+    }));
+    expect(mockLoadAlbumSongs).not.toHaveBeenCalled();
+  });
+
+  it('withholds the hub from a single track that has no provider id to be asked by', async () => {
+    mockHub = { available: true, pending: false, confirm: jest.fn() };
+    const view = await render(
+      <GetReviewSheet
+        album={externalAlbum}
+        track={{ title: 'First', artist: 'External Artist', localId: externalAlbum.localId, externalIds: { isrc: 'USUM7100001' } }}
+        sheetRef={{ current: null } as any}
+      />
+    );
+
+    // An ISRC is corroboration rather than an address, so the only honest answer
+    // is the downloader rows below it — which search by name and can use it.
+    expect(view.queryByText('externalAlbum.review.hub')).toBeNull();
+    expect(view.getByText('externalAlbum.menu.getSong')).toBeTruthy();
+  });
+
+  it('closes on the confirm tap and will not send a second Get while one is running', async () => {
+    mockHub = { available: true, pending: true, confirm: jest.fn() };
+    const sheetRef = { current: null } as any;
+    const view = await render(<GetReviewSheet album={externalAlbum} sheetRef={sheetRef} />);
+    const dismiss = jest.spyOn(sheetRef.current, 'dismiss');
+
+    await fireEvent.press(view.getByText('externalAlbum.review.hub'));
+    expect(view.getByText('externalAlbum.review.hubRequested')).toBeTruthy();
+    await fireEvent.press(view.getByText('externalAlbum.review.hubRequested'));
+    await flush();
+
+    expect(mockHub.confirm).not.toHaveBeenCalled();
+    expect(dismiss).not.toHaveBeenCalled();
   });
 });
 

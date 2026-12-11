@@ -15,6 +15,7 @@ import { usePlaying } from '@/features/playback/PlayingContext';
 import { useDownload } from '@/features/offline/DownloadContext';
 import { useEnabledExternalSources } from '@/features/sources/registry';
 import { useAnyAlbumDownloaderConnected } from '@/features/downloaders/registry';
+import { useHubStatus } from '@/features/external-streaming/useHubStatus';
 import { useStarredAlbums } from '@/features/library/useStarredAlbums';
 import { useStarAlbum } from '@/features/library/useStarAlbum';
 import { useUnstarAlbum } from '@/features/library/useUnstarAlbum';
@@ -144,12 +145,18 @@ export function useAlbumExternalActions(album: Album, opts: { close: () => void;
   const { colors } = useTheme();
   const status = useExternalAlbumStatus(album);
   const canDownload = useAnyAlbumDownloaderConnected();
-  const { isWanted, toggle } = useWantToggle(album.localId, 'album', 'artist-page');
+  // `canDownload` is about the registry, and the hub is deliberately not in it:
+  // a listener with the Bridge configured and no downloader connected still has
+  // one working Get available, and hiding the row would hide the only route that
+  // answers.
+  const { status: hubStatus } = useHubStatus();
+  const { isWanted, toggle } = useWantToggle(album.localId, 'album', 'album-page');
   const { navigateToArtist } = useMatchedNavigation();
   const webLink = useMemo(() => albumWebLink(album), [album]);
 
   const ctx: AlbumExternalActionContext = {
     kind: 'album', origin: 'external', album, t, colors, close: opts.close, status, isWanted, canDownload,
+    hubGet: hubStatus.access === 'enabled',
     webSourceNameKey: webLink?.sourceNameKey ?? null,
     canGoToArtist: Boolean(album.artist.name),
     handlers: {

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { CloudDownload, ExternalLink, RotateCw, Search, X } from 'lucide-react-native';
+import { Ban, CloudDownload, ExternalLink, RotateCw, Search, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import { EntityOptionsSheet } from '@/features/entity-actions/EntityOptionsSheet';
@@ -10,7 +10,7 @@ import { iconSize, statusColor } from '@/constants/design';
 import { useAnyAlbumDownloaderConnected } from '@/features/downloaders/registry';
 import { promptConnectDownloader } from '@/features/downloaders/connectDownloaderPrompt';
 import { useWantGet } from '@/features/wants/useWantGet';
-import { canGet, type WantStatus } from '@/features/wants/jobStatus';
+import { canGet, hubPollIntervalMs, type WantStatus } from '@/features/wants/jobStatus';
 import type { Want } from '@/state/redux/slices/wantsSlice';
 
 const sz = iconSize.loader;
@@ -35,6 +35,7 @@ export function WantOptions({
   onClose,
   onOpen,
   onGet,
+  onCancel,
   onSearch,
   onRemove,
 }: {
@@ -43,6 +44,7 @@ export function WantOptions({
   onClose: () => void;
   onOpen: () => void;
   onGet: () => void;
+  onCancel: () => void;
   onSearch: () => void;
   onRemove: () => void;
 }) {
@@ -60,6 +62,11 @@ export function WantOptions({
   const isArtist = want.unit === 'artist';
   const canAcquire = isArtist ? canGetArtist : canGetRelease;
   const offerGet = canGet(status);
+  // A hub Get the hub is still working on is the one thing on this sheet the
+  // listener can undo. `hubPollIntervalMs` is the existing answer to "is this
+  // record still live" — a terminal one is not, and re-listing the states here
+  // would be a second opinion on the same question.
+  const offerCancel = !!want.get && hubPollIntervalMs(want.get) !== null;
 
   const actions: ResolvedAction[] = [
     {
@@ -95,6 +102,16 @@ export function WantOptions({
       labelColor: colors.muted,
       onPress: run(() => promptConnectDownloader(isArtist ? 'artist' : 'album')),
       testID: 'want-option-connect',
+    });
+  }
+
+  if (offerCancel) {
+    actions.push({
+      id: 'cancel',
+      label: t('wants.hub.cancel'),
+      icon: <Ban size={sz} color={colors.secondary} />,
+      onPress: run(onCancel),
+      testID: 'want-option-cancel',
     });
   }
 

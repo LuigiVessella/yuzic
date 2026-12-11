@@ -18,6 +18,7 @@ import { useStarSong } from '@/features/library/useStarSong';
 import { useUnstarSong } from '@/features/library/useUnstarSong';
 import { useDownload } from '@/features/offline/DownloadContext';
 import { useAnyDownloaderConnected, useAnyTrackDownloaderConnected } from '@/features/downloaders/registry';
+import { useHubStatus } from '@/features/external-streaming/useHubStatus';
 import type { Song } from '@/domain/entities/Song';
 import type { Album } from '@/domain/entities/Album';
 import { toggleFavorite } from '../shared/starActions';
@@ -144,6 +145,10 @@ export function useSongExternalActions(
   const { resolveAndNavigateToAlbum, resolveAndNavigateToArtist } = useExternalResolution();
   const canDownload = useAnyDownloaderConnected();
   const canDownloadTrack = useAnyTrackDownloaderConnected();
+  // The hub is not in the downloader registry, so a listener with only the
+  // Bridge configured has `canDownload` false and still has one Get that works;
+  // the row has to know about it or the sheet would offer nothing to get.
+  const { status: hubStatus } = useHubStatus();
   const { isWanted, toggle } = useWantToggle(song.localId, 'track', 'search');
   // Nothing to want or get if it is already yours — the one rule answers that
   // here as everywhere else (features/library/localFirst).
@@ -156,7 +161,7 @@ export function useSongExternalActions(
 
   const ctx: SongExternalActionContext = {
     kind: 'song', origin: 'external', song, t, colors, close: opts.close, canPlay, canPreview: canPlay && !!previewUrl,
-    isWanted, isInLibrary, canDownload, canDownloadTrack,
+    isWanted, isInLibrary, canDownload, canDownloadTrack, hubGet: hubStatus.access === 'enabled',
     handlers: {
       play: () => { opts.close(); void playRecording(song); },
       preview: () => {
@@ -217,5 +222,14 @@ export function useExternalSongAlbumStub(song: Song, albumTitle: string): Album 
 }
 
 export function useExternalSongTrack(song: Song, albumArtist: string) {
-  return useMemo(() => ({ title: song.title, artist: song.artist.name || albumArtist }), [song.title, song.artist, albumArtist]);
+  return useMemo(() => ({
+    title: song.title,
+    artist: song.artist.name || albumArtist,
+    // Identity as well as a name: a downloader searches by the pair, a hub
+    // acquisition is addressed by the provider id, and a want's row is found by
+    // the local id. Absent ids cost the hub row and nothing else.
+    localId: song.localId,
+    externalIds: song.externalIds,
+    durationMs: song.durationSeconds > 0 ? song.durationSeconds * 1000 : undefined,
+  }), [song.title, song.artist, song.localId, song.externalIds, song.durationSeconds, albumArtist]);
 }
