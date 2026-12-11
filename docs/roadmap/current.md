@@ -13,7 +13,8 @@ prova mancante sul binario specifico.
 | 6C Studio UI 2.0 | **In sviluppo: 6C.1, 6C.2A e 6C.3/6C.3.1 integrati; 6C.2B a code-complete sul branch** | [Chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md) — **PARTIAL**: gate JS verdi e APK `A2-test-r1` installato sul Samsung, ma il collaudo device del nuovo feed e dei casi Bridge non è eseguito. [6C.2B Artist/Album e coerenza visiva](../phases/6C.2B-Artist-Album-Visual-Completion.md) — **PARTIAL**: tre commit su `feature/6c.2b-details-visual`, gate automatici verdi e APK `6C.2B-test-r1` installata sul Samsung l'11 dicembre; collaudo a schermo in carico al proprietario. Checkout operativo unico `C:/Users/vesse/Progetti/yuzic`, baseline `develop` dal 2026-12-09; [consolidamento, gate e APK Test](../phases/Yuzic-Single-Worktree-Test-APK-20261204.md). 6B già riconciliata PASS; la verifica visiva reale di 6C.2B resta pendente. |
 | Android Auto | **Infrastruttura presente; collaudo DHU pendente** | Nessuna deduzione di compatibilità dalla sola presenza del servizio. [Studio tecnico storico](../design/CODEX-YUZIC-TECHNOLOGY-AND-DELTA-STUDY.md). |
 | Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 e 6C.3 integrate, ulteriori redesign richiedono un mandato circoscritto. |
-| Music Intelligence, profilo e raccolte unificate | **Studi e decisioni aperte** | Nessuna nuova importazione della cronologia, route di reporting o integrazione implicita. Le dipendenze della futura wish list unificata dal feed di contesto sono nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md). |
+| Music Intelligence, profilo e raccolte unificate | **W1 wish list unificata integrata sul branch (Hub reale); resto oltre Home/Settings e progettazione separata** | [W1 — integrazione Hub reale](../phases/Yuzic-W1-Unified-Wishlist-20261211.md) — **SOURCE PASS**: contratto `/v1/acquisitions` implementato e testato su fixture, gate automatici verdi, nessun Get reale inviato e collaudo device aperto. Nessuna nuova importazione della cronologia né route di reporting. Gli studi e le dipendenze dal feed di contesto restano nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md); ulteriori redesign richiedono un mandato circoscritto. |
+| P1/P2/P3 — integrità coda, MediaSession, Android Auto | **Non iniziate (mandato aperto sullo stesso branch)** | Il mandato W1 le autorizza insieme a W1 e chiede una sola causa comune fra coda logica, coda nativa e MediaSession; modificabili il motore nativo e la sua patch versionata, non Bridge né SoulSync. Nessuna deduzione dal fatto che l'infrastruttura nativa di Android Auto esiste già. |
 
 ## Chiusura dell'incremento 6C.3 — 9 dicembre 2026
 
@@ -56,6 +57,26 @@ stesso branch e con commit distinti; lì va risolto dal proprietario il conflitt
 fra il divieto di toccare Bridge/SoulSync/engine (6C.2B §6) e gli item di
 integrità della coda, MediaSession esterno e Android Auto, che di quel livello
 hanno bisogno.
+
+## Integrazione W1 — wish list unificata sul Hub reale — 11 dicembre 2026
+
+Il backend è distribuito (`arrsuite/yuzic-bridge:unified-wishlist-rc2-20261211`)
+e l'Android è integrato su `feature/6c.2b-details-visual` dalla baseline
+`develop` (`a8faf22e`): nessun nuovo branch, nessun push, nessun merge su
+`master`, nessun tag, nessun bump — `2.19.1-lv.1`/versionCode 59 e identità
+`com.arinora.rawarr.test` immutati. Esito **SOURCE PASS · collaudo device
+aperto · nessun Get reale inviato**. Verdi TypeScript, Expo lint, Jest (466
+suite, 4.090 test), architecture 8/8, `git diff --check` e integrità delle patch
+confermata con reverse-apply su entrambe. La capacità del Hub è letta da
+`GET /v1/health`, mai dedotta dalla presenza della rotta; la chiave di
+idempotenza è scritta prima che la richiesta parta e letta indietro dopo un
+timeout; un album è un Get per traccia, aggregato sul telefono. Da questo PC
+sono verificate le sole due cose possibili senza credenziali: 8447 e 8448
+rispondono in HTTPS, health, GET e POST di acquisizione rispondono `401
+UNAUTHORIZED`. Dettaglio, contratto e collaudo preparato in
+[Yuzic-W1-Unified-Wishlist-20261211.md](../phases/Yuzic-W1-Unified-Wishlist-20261211.md).
+Prossimo gate: i sette casi 6C.2B e la singola Get reale sul Bridge di
+produzione, entrambi in carico al proprietario; P1/P2/P3 restano da iniziare.
 
 ## Ingresso in 6B — baseline storica del 2 dicembre
 

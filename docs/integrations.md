@@ -814,9 +814,12 @@ set (`INCOMPATIBLE_SOURCE`, `AUDIO_UNAVAILABLE`, `NO_MATCH`, `PREVIEW_UNAVAILABL
 `playedIdentity` stays `null` and `identityStatus` stays `unverified`, so a ready
 source is never credited with the requested recording MBID. The client reads these
 fields **optionally**: a pre-H1 bridge that returns none of them parses to all
-absent values and behaves exactly as before. As of this writing the H1 patch is
-developed and tested against a simulated SoulSync on the Hub side but **not
-deployed**, so the active bridge still reports a single candidate per session.
+absent values and behaves exactly as before. The H1 patch ships in the image the
+Hub has run since 2026-12-11 — the same release that added the acquisition API
+below — and that release's own tests preserved both multi-candidate selection and
+streaming. What remains open is the phone-side re-test of a session that rejects a
+candidate: nothing observed from this checkout has yet reported `attemptCount`
+above 1 on the deployed bridge.
 
 When a resolved source is incompatible — from the client's own source evidence or
 from the bridge exhausting its candidates with `INCOMPATIBLE_SOURCE` — Yuzic
@@ -856,6 +859,109 @@ Preparation survives switching tabs. The dock shows progress and Cancel, and
 selecting a different playable item, stopping, or changing the playback
 server/output supersedes the pending request. See the architecture notes for
 the native 1.3.2 resumption limit and the proposed transient-track policy.
+
+### Unified Wishlist — the Hub's acquisitions, `/v1/acquisitions`
+
+The same connection and the same device token carry a second, unrelated contract:
+a standing request for music the library does not yet have. This is what a
+**Get** on the Unified Hub is. The Bridge owns SoulSync's pipeline end to end, so
+Yuzic does not call SoulSync's `/api/v1/request` for a hub Get, does not poll a
+Soulseek transfer, and does not run a second resolver — it asks once and reads the
+answer back. The hub identifies itself as `serverId: arrsuite-hub`.
+
+**Deployed, not planned.** Production answers those routes as `arrsuite-hub` from
+`arrsuite/yuzic-bridge:unified-wishlist-rc2-20261211` (hub commit `0b4bd91`, fix
+`f289f94`, SQLite schema v3), with H1 and the streaming path preserved; the
+read-only staging instance answers the same routes with `readOnly`. The hub's own
+release report carries 47 python tests and one acquisition followed through to
+Jellyfin — declared by the hub, not measured from this checkout. Which address a
+device talks to is that device's Bridge configuration, never a constant here.
+
+| Endpoint | Used for |
+| --- | --- |
+| `GET /v1/health` | Capability check — `capabilities.acquisitions` answers `enabled`, `readOnly` or `unavailable`, and `serverId` says which service is answering |
+| `POST /v1/acquisitions` | Confirming a Get. 202 registers it; 200 with `created: false` and 409 `ALREADY_REQUESTED` both mean the key was already known and are answered with the record that exists |
+| `GET /v1/acquisitions/{id}` | Re-reading one record while it is still live |
+| `GET /v1/acquisitions?clientRequestId=…` | The recovery read — an empty list is the only proof that a Get whose response was lost never arrived |
+| `POST /v1/acquisitions/{id}/cancel` | Stopping one. A 404 means there was nothing to stop, which settles the row rather than failing it |
+
+**Capability is asked, never inferred from a route answering.** A staging bridge
+serves `/v1/acquisitions` and answers `readOnly`; the routes' existence is not
+permission. The app offers a Get only when health says `enabled` *and* `serverId`
+is `arrsuite-hub`: a bridge that is not the hub reads as no Get whatever it
+reports about its own capabilities, because offering a request something has no
+acquisition pipeline behind it fails in a way the listener cannot act on. `401`,
+`503 UPSTREAM_AUTH_FAILED` and a timeout are kept apart from `unavailable` — the
+first needs the token sorted out, the second says wait, the third says this bridge
+simply does not acquire. Health is read once per connection, cached for a minute,
+re-read on the hour, and concurrent readers share one request rather than one per
+row.
+
+**The payload is fixed and the identity is only the token:** `clientRequestId`,
+`serverId`, `provider` (`spotify`, `deezer`, `itunes`, `musicbrainz`), `trackId`,
+`title`, `artists`, and optionally `albumId`, `album`, `durationMs`,
+`musicBrainzRecordingId`, `isrc`. No owner, profile or admin property is sent, no
+SoulSync URL and no Jellyfin credential — those are the hub's configuration, not
+this device's business. A track with no usable provider identity is not turned
+into a Get from its title alone; the **want still saves**, which is the whole
+point of separating the two acts.
+
+**The key is persisted before the request leaves the phone.** `recordWantGet`
+writes the `clientRequestId` and the exact payload into the want, and only then
+does the POST go out. A timeout, a disconnect or a lost response is resolved by
+reading that key back — never by sending a second Get, and a resubmission happens
+only after the recovery read proves the hub has nothing, re-sending the *stored*
+payload byte for byte. After `failed` or `cancelled`, a fresh attempt uses a fresh
+key. `IDEMPOTENCY_CONFLICT` (same key, different payload) is shown as a failure,
+not argued out of.
+
+**Twelve states**, read from `state` against a closed set: `accepted`,
+`searching`, `adding`, `starting`, `queued`, `downloading`, `importing`,
+`scanning`, `available`, `needs_reconciliation`, `failed`, `cancelled`. SoulSync's
+prose is never searched for the word "failed" — a reworded sentence must not
+change what the app believes it owns. An unrecognised state parses as `unknown`,
+which keeps polling and never reports success.
+
+**`available` is certified, not asserted.** `availabilityEvidence` is `providerId`
+(a source identifier matched the library's own) or `importPath` (the acquired file
+is where the hub checked it is — which attests a file exists, not that it is the
+right recording). A bare `available`, or one naming an evidence kind from a future
+schema, is demoted to `needs_reconciliation`: exactly the lesson of a downloader
+reporting *batch completed* as a playable item.
+
+**Failures arrive as codes, not sentences:** `SOURCE_NOT_FOUND`, `SOURCE_MISMATCH`,
+`SOURCE_AMBIGUOUS`, `LIBRARY_UNAVAILABLE`, `LIBRARY_IDENTITY_UNVERIFIED`,
+`IMPORT_PATH_UNVERIFIED`, `JOB_STATE_UNAVAILABLE`, `ALREADY_OWNED_UNVERIFIED`,
+`DOWNLOAD_FAILED`, `DOWNLOAD_START_UNCERTAIN`, `UPSTREAM_OUTCOME_UNKNOWN`, and the
+API-level `IDEMPOTENCY_CONFLICT`. Six are definitive; the rest leave an outcome
+genuinely unknown, so those rows say *waiting to be confirmed* and offer no retry —
+getting the same Get onto a file that is already on its way is the one response
+that makes that state worse. Each code has a translation under `wants.errors.*`.
+
+**Polling follows the lifecycle, not the screen:** 5 s while the hub is working,
+20 s for `scanning` and `needs_reconciliation`, nothing once every record is
+terminal. One app-level watcher (`features/wants/useHubWants.ts`, mounted beside
+the arrival watcher) reads at most six records a pass, and each record's schedule
+comes from its own `updatedAt` rather than a mounted timer, so a phone that was
+off for an hour resumes on the first tick. Backgrounded or offline, the loop simply
+isn't running.
+
+An **album** is one Get per track, each with its own key and payload, and the row
+aggregates them on the phone: one track in trouble makes the album's row in
+trouble, and progress credits finished tracks whole rather than averaging only the
+moving ones. Cancelling offers to stop every track still outstanding, and looks the
+hub up before settling a Get the phone never got an answer for — "I cannot look" is
+not "there is nothing there".
+
+Nothing here is needed to *want*: a want is saved with no bridge configured, no
+network, and the app offline. A Get is a separate explicit confirmation and needs
+the capability check to have said yes.
+
+Code: `providers/integration/externalStreaming/acquisitions.ts` (transport),
+`features/external-streaming/useHubStatus.ts` (capability),
+`state/redux/slices/wantsGet.ts` (the persisted record),
+`features/wants/hubGet.ts` (dispatch and cancel), `features/wants/jobStatus.ts`
+(derivation), `features/wants/useHubWants.ts` (read-back).
 
 ### Downtify — your instance, `/api`
 
@@ -921,6 +1027,7 @@ be connected here as a downloader in its own right.
 | Plex | `/:/rate` as a rating | It is already the favourite — a Plex favourite is `userRating = 10`. Rating over the top of it would silently unfavourite. |
 | Lidarr | Everything outside the add-artist → monitor-album → search flow: quality profiles, indexers, history, calendar, import lists | The app is a request button, not a Lidarr client. Configure Lidarr in Lidarr. |
 | slskd | User browsing, chat, rooms, shares, uploads | Same reason. The app searches, enqueues, watches, and cancels. |
+| SoulSync Bridge | SoulSync's own `/api/v1` for a hub Get, and any admin, owner or profile endpoint of the acquisition pipeline | The Bridge is the only surface this device is given, and its device token is the whole identity. Calling SoulSync behind it would put a server credential in the app and duplicate a pipeline the hub already owns; the admin half is the operator's configuration, not something a listener should be able to address. |
 
 ## Playing somewhere else
 

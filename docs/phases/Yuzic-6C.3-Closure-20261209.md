@@ -222,7 +222,9 @@ sono aperti. Dichiarare PASS significherebbe confondere «i test JS passano» co
 3. Collaudo device del feed allocato e degli intenti, su entrambe le flotte.
 4. Decisione del proprietario sulla scoperta Deezer per Mood Discovery
    (servono prove, non una implementazione silenziosa).
-5. H1 lato Hub deployato, poi re-test del percorso multi-candidato.
+5. H1 lato Hub deployato, poi re-test del percorso multi-candidato. *(Aggiornato
+   2026-12-11: la prima metà è compiuta — l'immagine oggi in esecuzione porta la
+   patch — resta il re-test dal telefono, che questo branch non esegue.)*
 
 ## 13 · Dipendenze della futura Unified Wishlist
 
@@ -247,6 +249,21 @@ sia stabile perché eredita da qui quattro cose:
   un brano alla volta (`docs/integrations.md`), quindi una wish list unificata
   che prometta album deve passare da `features/downloaders/albumByTracks.ts`,
   e non può usare `POST /api/v1/wishlist/process`, che ritenta l'intera lista.
+
+> **Aggiornamento 2026-12-11 — la dipendenza è soddisfatta.** Il backend della
+> wish list unificata non è più soltanto simulato: l'Hub in produzione esegue
+> l'immagine `arrsuite/yuzic-bridge:unified-wishlist-rc2-20261211` (commit hub
+> `0b4bd91`, fix `f289f94`, schema SQLite v3), che espone l'API di acquisizione su
+> `/v1/acquisitions`, documentata in [`docs/integrations.md`](../integrations.md), e
+> conserva H1 insieme al percorso di streaming. Il rapporto di rilascio lato Hub
+> riporta 47 test Python e un'acquisizione reale seguita fino a Jellyfin: prova
+> dichiarata dal Hub, non raccolta da questo checkout. L'integrazione Android è
+> arrivata dopo questa chiusura, su `feature/6c.2b-details-visual` con mandato
+> proprio: la riga «want» passa da `features/entity-actions/registry`, un album è un
+> Get per brano con chiavi distinte aggregate sul telefono, e il processore globale
+> della wishlist continua a non essere chiamato. Resta valido ciò che questo
+> paragrafo sosteneva: l'arrivo è presence-based e dipende dall'indice di libreria,
+> non dalla coda.
 
 ## 14 · Prossimo branch
 

@@ -1098,6 +1098,35 @@ acquiring. The two are deliberately different code paths.
   provider is chosen**, so a job never starts from a hidden default. A per-unit
   default provider (and, for Lidarr albums, a quality profile) persists **only**
   when the user ticks "save as default"; a per-request override is request-only.
+- **A Get has two routes and one record.** The downloader route is the one above;
+  the second is the **Unified Hub**, the Bridge acquiring on the listener's behalf
+  (`docs/integrations.md`). `GetReviewSheet` offers it beside the downloaders and
+  nothing else decides which is used. The acquisition record lives in
+  `state/redux/slices/wantsGet.ts`, split out of `wantsSlice` because it is the one
+  part of a want that is a claim about a server rather than a note by the listener:
+  the slice still performs no acquisition and `features/wants` still names no
+  provider — `wantsSlice` holds `get` as a shape those handlers declare, and only
+  `hubGet.ts` (dispatch) and `useHubWants.ts` (read-back) speak to the Bridge. Two
+  things make the record worth persisting rather than caching: the
+  `clientRequestId` and its **exact payload** are written before the request leaves
+  the phone, because an idempotency key without its payload can only come back as a
+  conflict, and a response may update a record's state but never rewrite the request
+  inside it. A want saves with no bridge, no network and no provider identity at
+  all; a Get needs the hub's own `capabilities.acquisitions` to say `enabled`, and a
+  track that cannot be addressed by a provider id is not turned into a Get from its
+  title alone.
+- **Row state is derived from both routes, never stored beside them.**
+  `features/wants/jobStatus.ts` folds the hub record and the downloader queue into
+  one answer per want: presence in the library beats either, and between the two
+  routes the more recently touched one speaks. Hub states map onto the badges a
+  downloader already produces, with two additions that lifecycle needs — `searching`
+  while the hub looks, `reconciling` when it cannot say. The reconciliation half is
+  the point of the split: six of the hub's failure codes describe an outcome that is
+  *unknown* rather than absent, and those render as waiting with **no retry
+  offered**, because a second Get of a file already on its way is the one response
+  that makes that state worse. `available` counts only when the hub supplies
+  `availabilityEvidence`, so a completion message is never again mistaken for a
+  playable file.
 - **Arrival is presence-based, not queue-based.** `findArrivedWants`
   (`features/wants/arrival.ts`) matches wants against the *synced library index*
   (reusing `features/library/matchToLibrary.ts`), and `useWantArrivalWatcher` removes a fulfilled want
@@ -1121,6 +1150,19 @@ queue. Concurrent Get confirmations for the same target/provider are coalesced;
 failure releases the guard for an explicit retry. Release-group and release
 identities remain distinct: the acquisition boundary resolves an edition to
 its group for Lidarr without changing the browsed entity.
+
+An album asked of the hub is the album's tracks — the acquisitions contract is
+per-track, carrying the album only as context — each under its own key, and the row
+aggregates them: one track in trouble is the album's row in trouble, and progress
+counts finished tracks as whole rather than averaging the moving ones. Cancelling
+settles every track still outstanding and asks the hub whether it ever received a
+`submitting` one before declaring it stopped, because "I cannot look" is not "there
+is nothing there". The `wants` persist version goes to 1 for all this and migrates
+additively: `migrateWants` gives an album want saved from the album screen its own
+`album-page` origin — the pair `unit: album` + `artist-page` identifies them exactly,
+since the artist screen only ever saved artists — and removes a Get record this
+version cannot read rather than displaying a claim nobody can act on. The want
+itself always survives.
 
 ## 9. Feature-oriented settings — configure the goal, not the provider
 

@@ -1,5 +1,13 @@
 # Report delle milestone
 
+- [W1 · Unified Wishlist — integrazione Hub reale](Yuzic-W1-Unified-Wishlist-20261211.md):
+  incremento su `feature/6c.2b-details-visual` dalla baseline `develop`; **SOURCE
+  PASS** — contratto `/v1/acquisitions` integrato sul backend distribuito
+  (`unified-wishlist-rc2-20261211`), gate automatici verdi e reachability senza
+  credenziali verificata. Nessun token in repo, nessuna Get reale inviata (§7),
+  collaudo su dispositivo aperto. P1/P2/P3 dello stesso mandato restano da
+  iniziare.
+
 - [6C.2B · Artist/Album e coerenza visiva](6C.2B-Artist-Album-Visual-Completion.md):
   incremento su `feature/6c.2b-details-visual` dalla baseline `develop`;
   **PARTIAL** — sorgenti e gate automatici verdi, APK Test `6C.2B-test-r1`
@@ -20,7 +28,7 @@
 - [6B Native Autonomous Playback](Yuzic-6B-Native-Playback-Report.md): chiusa
   per lo scope attuale con limiti noti; tre incrementi e Repeat One/All r2.
 
-Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. La 6C è in sviluppo: l'incremento 6C.3/6C.3.1 è **chiuso amministrativamente e PARTIAL funzionalmente** nel report sopra, non dichiara conclusa la fase. Il branch 6C.2B è **a code-complete (SOURCE PASS, gate automatici verdi)** e il suo collaudo su dispositivo è aperto: nessuna delle due chiusure dichiara conclusa l'intera 6C, che resta vincolata anche ai casi `Amica (con Madame)` e `Instant Crush`. Le decisioni nei report sono storiche e non vengono riscritte.
+Stato corrente: [roadmap](../roadmap/current.md). Ultima milestone validata: **6A.6.1 PASS**. La **6A.7 ha sorgenti validati; il gate finale r4 resta da verificare**. La 6C è in sviluppo: l'incremento 6C.3/6C.3.1 è **chiuso amministrativamente e PARTIAL funzionalmente** nel report sopra, non dichiara conclusa la fase. Il branch 6C.2B è **a code-complete (SOURCE PASS, gate automatici verdi)** e il suo collaudo su dispositivo è aperto: nessuna delle due chiusure dichiara conclusa l'intera 6C, che resta vincolata anche ai casi `Amica (con Madame)` e `Instant Crush`. La wish list unificata W1 è **integrata sullo stesso branch (SOURCE PASS)** contro il Hub reale distribuito: contratto, idempotenza e ciclo di vita sono a repo e testati su fixture, mentre nessuna acquisizione reale è stata inviata e il collaudo a schermo è aperto. Le decisioni nei report sono storiche e non vengono riscritte.
 
 Le copie indicizzate hanno link relativi riallineati; gli originali locali restano in `build/` per manifest, procedure e pacchetti storici. Log, screenshot, APK e ZIP non entrano in questa directory né nei commit documentali.
 

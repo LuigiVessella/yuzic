@@ -97,8 +97,9 @@ source title. The client's Bridge contract offers one selected source per
 session. Under the H1 bridge that one source is chosen after the bridge has tried
 up to three ordered candidates within the session deadline and reported the
 rejected ones as optional `attemptCount`, `rejectedReasons` and `fallbackLevel`
-fields; a pre-H1 session — and the still-undeployed active bridge — omits them and
-parses unchanged. The client runs no second resolver and does not re-issue an
+fields; a pre-H1 session omits them and parses unchanged, and the bridge deployed
+on 2026-12-11 carries the patch though the phone-side re-test of a rejected
+candidate is still open. The client runs no second resolver and does not re-issue an
 identical request merely because the bridge exhausted its candidates; multi-candidate
 audio fallback stays a server responsibility. Neither `identityStatus: unverified`
 nor a null `playedIdentity` credits the source with the requested recording MBID,
