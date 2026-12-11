@@ -94,6 +94,23 @@ const HTTP_CODES = new Set([
   'OCCURRENCE_CONFLICT', 'SELECTION_MISMATCH', 'ACTIVATION_MODE_MISMATCH', 'NOT_RENEWABLE',
   'CANCELLED', 'NOT_PLAYING', 'INVALID_PROGRESS', 'UPSTREAM_PLAYBACK_FAILED', 'UPSTREAM_PLAYBACK_UNCERTAIN',
 ]);
+
+/**
+ * The codes the acquisition endpoints answer with, added to the set a caller
+ * may ask `bridgeRequest` to preserve.
+ *
+ * Both are 409s, and they mean opposite things: `ALREADY_REQUESTED` says this
+ * exact Get is already known and hands back its record, `IDEMPOTENCY_CONFLICT`
+ * says the same key carried a different payload, which is a client bug and must
+ * not be retried. Collapsing them into `CONFLICT` — what the closed set above
+ * does to anything unrecognised — would make the two indistinguishable at the
+ * only place the difference matters.
+ */
+export const ACQUISITION_CODES = new Set([
+  'IDEMPOTENCY_CONFLICT', 'ALREADY_REQUESTED', 'SOURCE_NOT_FOUND', 'SOURCE_MISMATCH', 'SOURCE_AMBIGUOUS',
+  'LIBRARY_UNAVAILABLE', 'LIBRARY_IDENTITY_UNVERIFIED', 'IMPORT_PATH_UNVERIFIED', 'JOB_STATE_UNAVAILABLE',
+  'ALREADY_OWNED_UNVERIFIED', 'DOWNLOAD_FAILED', 'DOWNLOAD_START_UNCERTAIN', 'UPSTREAM_OUTCOME_UNKNOWN',
+]);
 const SESSION_FAILURE_CODES = new Set([
   'NO_MATCH', 'PREVIEW_UNAVAILABLE', 'START_FAILED', 'UPSTREAM_STREAM_FAILED', 'PREPARATION_TIMEOUT',
   'UPSTREAM_AUTH_FAILED', 'UPSTREAM_ERROR', 'INCOMPATIBLE_SOURCE', 'AUDIO_UNAVAILABLE',
@@ -134,7 +151,21 @@ export function bridgeConnection(url: string, token: string): BridgeConnection {
 
 export const bridgeHeaders = ({ token }: BridgeConnection) => ({ Authorization: `Bearer ${token}` });
 
-async function request(connection: BridgeConnection, path: string, init: RequestInit = {}) {
+/**
+ * One authenticated call to the bridge.
+ *
+ * Exported for `acquisitions.ts`, which needs the same origin pinning, the same
+ * ten-second ceiling, the same `redirect: 'error'` and the same rule that a
+ * body's `errorCode` is the only thing read out of a failure — so that a second
+ * module cannot grow a subtly different idea of what a 401 means. The caller
+ * names which body codes survive as `BridgeError.code`; anything unlisted
+ * collapses to the status-shaped fallback below, so an unknown server string
+ * never reaches a log or a translation key unfiltered.
+ */
+export async function bridgeRequest(
+  connection: BridgeConnection, path: string, init: RequestInit = {},
+  recognised: ReadonlySet<string> = HTTP_CODES,
+) {
   let response: Response;
   try {
     response = await fetchWithTimeout(connection.url + path, {
@@ -151,7 +182,7 @@ async function request(connection: BridgeConnection, path: string, init: Request
     if (status === 404) throw new BridgeError('NOT_FOUND', status);
     const body = await response.json?.().catch(() => null);
     const code = body?.errorCode ?? body?.error;
-    throw new BridgeError(HTTP_CODES.has(code) ? code : status >= 500 ? 'TEMPORARY' : status === 409 ? 'CONFLICT' : 'HTTP_ERROR', status);
+    throw new BridgeError(recognised.has(code) ? code : status >= 500 ? 'TEMPORARY' : status === 409 ? 'CONFLICT' : 'HTTP_ERROR', status);
   }
   return response;
 }
@@ -166,10 +197,45 @@ async function retryOnce<T>(request: () => Promise<T>, signal?: AbortSignal): Pr
   }
 }
 
-export async function checkBridge(connection: BridgeConnection) {
-  const response = await request(connection, '/v1/health');
+/** Read-only calls retry one transport failure; a write must not, or a lost
+ * response becomes two requests. `retryOnce` is idempotency-safe only for the
+ * acquisition writes that carry a stable `clientRequestId`, which is what
+ * `acquisitions.ts` asks for here rather than duplicating the policy. */
+export async function bridgeRetryOnce<T>(request: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  return retryOnce(request, signal);
+}
+
+/**
+ * What the bridge can do, as it reports it.
+ *
+ * `acquisitions` is the capability the Unified Wishlist is gated on and is
+ * deliberately not inferred from the route answering: a bridge that has the
+ * endpoint but is configured read-only must not offer a Get that will fail.
+ * `serverId` distinguishes the hub from another bridge wearing the same
+ * interface — the same `/v1/health` shape is not a promise about the same
+ * service. Both are absent on a bridge that predates the capability block,
+ * which reads as `unavailable` rather than as a licence to try.
+ */
+export type BridgeCapabilities = {
+  serverId: string | null;
+  acquisitions: 'enabled' | 'readOnly' | 'unavailable';
+};
+
+const ACQUISITION_CAPABILITIES = new Set(['enabled', 'readOnly', 'unavailable']);
+
+function capabilityString(value: unknown): 'enabled' | 'readOnly' | 'unavailable' {
+  return ACQUISITION_CAPABILITIES.has(value as string) ? value as BridgeCapabilities['acquisitions'] : 'unavailable';
+}
+
+export async function checkBridge(connection: BridgeConnection): Promise<BridgeCapabilities> {
+  const response = await bridgeRequest(connection, '/v1/health');
   const body = await response.json().catch(() => null);
   if (body?.status !== 'ok') throw new BridgeError('INVALID_RESPONSE');
+  const capabilities = body.capabilities;
+  return {
+    serverId: typeof body.serverId === 'string' && body.serverId ? body.serverId : null,
+    acquisitions: capabilityString(capabilities?.acquisitions),
+  };
 }
 
 function sessionPath(id: string) {
@@ -178,7 +244,7 @@ function sessionPath(id: string) {
 
 export async function startBridgeTrack(connection: BridgeConnection, track: TrackRequest): Promise<string> {
   const body = JSON.stringify(track);
-  const start = () => request(connection, '/v1/sessions', { method: 'POST', body });
+  const start = () => bridgeRequest(connection, '/v1/sessions', { method: 'POST', body });
   // Let the response identify the owned session even if the caller has since
   // cancelled, so the caller can release it. A retry sends identical bytes.
   const response = await (track.occurrenceId ? retryOnce(start) : start());
@@ -189,20 +255,20 @@ export async function startBridgeTrack(connection: BridgeConnection, track: Trac
 
 export async function cancelBridgeTrack(connection: BridgeConnection, id: string) {
   try {
-    await retryOnce(() => request(connection, sessionPath(id), { method: 'DELETE' }));
+    await retryOnce(() => bridgeRequest(connection, sessionPath(id), { method: 'DELETE' }));
   } catch (error) {
     if (!(error instanceof BridgeError && error.code === 'NOT_FOUND')) throw error;
   }
 }
 
 export async function activateBridgeTrack(connection: BridgeConnection, id: string, selectionId: string, signal?: AbortSignal) {
-  await retryOnce(() => request(connection, `${sessionPath(id)}/activate`, {
+  await retryOnce(() => bridgeRequest(connection, `${sessionPath(id)}/activate`, {
     method: 'POST', body: JSON.stringify({ selectionId }), signal,
   }), signal);
 }
 
 export async function getBridgeLease(connection: BridgeConnection, id: string, signal?: AbortSignal) {
-  const response = await retryOnce(() => request(connection, `${sessionPath(id)}/lease`, { signal }), signal);
+  const response = await retryOnce(() => bridgeRequest(connection, `${sessionPath(id)}/lease`, { signal }), signal);
   const body = await response.json().catch(() => null);
   const remaining = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   if (!remaining(body?.idleRemainingMs) || (body.preparationRemainingMs !== null && !remaining(body.preparationRemainingMs)) ||
@@ -211,7 +277,7 @@ export async function getBridgeLease(connection: BridgeConnection, id: string, s
 }
 
 export async function renewBridgeLease(connection: BridgeConnection, id: string, signal?: AbortSignal) {
-  await retryOnce(() => request(connection, `${sessionPath(id)}/lease`, { method: 'POST', signal }), signal);
+  await retryOnce(() => bridgeRequest(connection, `${sessionPath(id)}/lease`, { method: 'POST', signal }), signal);
 }
 
 type BridgePlaybackProgress = { listenedMs: number; durationMs: number; listenBrainzMode?: BridgeListenBrainzMode };
@@ -220,7 +286,7 @@ type BridgePlaybackResult = { listenedMs: number; historyRecorded: boolean; scro
 export async function reportBridgePlayback(
   connection: BridgeConnection, id: string, progress: BridgePlaybackProgress,
 ): Promise<BridgePlaybackResult> {
-  const response = await request(connection, `${sessionPath(id)}/playback`, {
+  const response = await bridgeRequest(connection, `${sessionPath(id)}/playback`, {
     method: 'POST',
     body: JSON.stringify(progress),
   });
@@ -256,7 +322,7 @@ export async function waitForBridgeAudio(
   const deadline = Date.now() + 95_000;
   const path = sessionPath(id);
   do {
-    const response = await retryOnce(() => request(connection, path, { signal }), signal);
+    const response = await retryOnce(() => bridgeRequest(connection, path, { signal }), signal);
     const data = await response.json().catch(() => null);
     if (signal.aborted) throw new BridgeError('CANCELLED');
     if (!data || (data.sessionId !== undefined && data.sessionId !== id)) throw new BridgeError('INVALID_RESPONSE');
