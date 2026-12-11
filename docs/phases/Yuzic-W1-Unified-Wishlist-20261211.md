@@ -2,17 +2,19 @@
 
 Branch `feature/6c.2b-details-visual`, dalla baseline `develop` (`a8faf22e`).
 Nessun push, nessun merge su `master`, nessun tag, nessun bump: `2.19.1-lv.1` /
-versionCode 59 e identità `com.arinora.rawarr.test` sono invariati. Quattro commit
+versionCode 59 e identità `com.arinora.rawarr.test` sono invariati. Cinque commit
 locali, in questo ordine: `05f82362` (contratto e capacità lato provider),
 `9c1c2e6a` (registrazione persistente della Get, ciclo di vita e watcher),
 `2d01e38f` (foglio di revisione, registry e rotte di accesso), `e9dca3b5`
-(documentazione).
-**Esito: SOURCE PASS · COLLAUDO SU DISPOSITIVO APERTO · GET REALE NON ESEGUITO.**
-I sorgenti sono a repository e i gate automatici sono verdi. L'APK Test è
-costruita e registrata, non installata: nessun telefono era collegato a fine
-sessione. Il comportamento a schermo e un'acquisizione reale sul Bridge di
-produzione non sono eseguiti da questa sessione, per mandato e per scelta del
-proprietario.
+(documentazione) e `d40ea06c` (record dell'APK Test).
+
+**Esito: SOURCE PASS · APK INSTALLATA · COLLAUDO SU DISPOSITIVO APERTO · GET REALE
+NON ESEGUITO.** I sorgenti sono a repository e i gate automatici sono verdi.
+L'APK Test `W1-test-r1` è costruita da solo codice commitato e installata
+l'11 dicembre sull'SM-S9420 con `adb install -r`, hash del file a bordo
+coincidente e `firstInstallTime` invariato (dati preservati). Il comportamento a
+schermo e un'acquisizione reale sul Bridge di produzione non sono eseguiti da
+questa sessione, per mandato e per scelta del proprietario.
 
 ## Mandato e perimetro
 
@@ -150,7 +152,7 @@ come prova raccolta da questo checkout.
 | `patch-package` + reverse-apply | **verde** su entrambe le patch (`build/w1-patch-4.txt`, `build/w1-reverse-4.txt`) |
 | `git diff --check` | **verde** (`build/w1-diffcheck.txt`) |
 | APK Test `W1-test-r1` | **costruita** in `build/w1-apk/` — SHA-256 `5a4139acc0532cf77ac5fbbc28b874dcc7d16ee815376edfd260c14d36ae4e8c`, `com.arinora.rawarr.test`, `2.19.1-lv.1-test`/59, firmato con il certificato Test esistente e con `dirty: false`, cioè da solo codice commitato (`build/w1-apk-logs/apk-build.txt`) |
-| Installazione | **non eseguita**: nessun telefono collegato a fine sessione; il puntatore corrente resta `6C.2B-test-r1` finché la W1 non è installata |
+| Installazione | **eseguita** l'11 dicembre 21:17 sull'SM-S9420 (`192.168.1.36:33109`) con `adb install -r`: `versionName`/`versionCode` e firma `51ed3f60` ricontrollati da `dumpsys`, `firstInstallTime 2026-11-14 16:22:51` invariato quindi dati preservati, `sha256sum` del `base.apk` a bordo pari a `5a4139ac…4e8c`; il puntatore `build/current-test-apk.json` passa a `W1-test-r1` con `6C.2B-test-r1` in `previousPhase` |
 | Reachability del Bridge | HTTPS su 8447/8448, `401 UNAUTHORIZED` su health, GET e POST di acquisizione |
 | Get reale di produzione | **non eseguita** (fuori mandato: §7) |
 | Collaudo su dispositivo | **PENDING** in carico al proprietario |
@@ -187,7 +189,8 @@ seconda copia.
   da lock screen e notifica, Android Auto): non iniziate. La causa comune fra coda
   logica, coda nativa e MediaSession va ancora cercata; motore nativo e patch
   versionata sono autorizzati, Bridge e SoulSync no.
-- Le verifiche a schermo dei sette casi 6C.2B, il Mi MIX 2S fermo a `6C.3.1-test-r1`
-  e i gate DHU/iOS restano in carico al proprietario.
+- Le verifiche a schermo dei sette casi 6C.2B — ora da fare su `W1-test-r1`, che
+  contiene quegli stessi sorgenti più la wish list — il Mi MIX 2S fermo a
+  `6C.3.1-test-r1` e i gate DHU/iOS restano in carico al proprietario.
 - La Get di produzione non è mai partita da questo dispositivo: il contratto è
   implementato e testato su fixture, distribuito sul server, non toccato a mano.

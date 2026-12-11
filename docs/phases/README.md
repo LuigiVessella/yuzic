@@ -2,11 +2,12 @@
 
 - [W1 · Unified Wishlist — integrazione Hub reale](Yuzic-W1-Unified-Wishlist-20261211.md):
   incremento su `feature/6c.2b-details-visual` dalla baseline `develop`; **SOURCE
-  PASS** — contratto `/v1/acquisitions` integrato sul backend distribuito
-  (`unified-wishlist-rc2-20261211`), gate automatici verdi e reachability senza
-  credenziali verificata. Nessun token in repo, nessuna Get reale inviata (§7),
-  collaudo su dispositivo aperto. P1/P2/P3 dello stesso mandato restano da
-  iniziare.
+  PASS · APK installata** — contratto `/v1/acquisitions` integrato sul backend
+  distribuito (`unified-wishlist-rc2-20261211`), gate automatici verdi,
+  reachability senza credenziali verificata e APK Test `W1-test-r1` installata
+  sull'SM-S9420 con hash a bordo coincidente. Nessun token in repo, nessuna Get
+  reale inviata (§7), collaudo su dispositivo aperto. P1/P2/P3 dello stesso
+  mandato restano da iniziare.
 
 - [6C.2B · Artist/Album e coerenza visiva](6C.2B-Artist-Album-Visual-Completion.md):
   incremento su `feature/6c.2b-details-visual` dalla baseline `develop`;
