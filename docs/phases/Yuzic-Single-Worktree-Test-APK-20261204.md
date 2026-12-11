@@ -256,3 +256,49 @@ registrarsi `bridge source evidence outcome=compatible` seguito dal handoff, e
 il cooldown `incompatible` da 120 s non deve armarsi. Le registrazioni
 `bridge source evidence` e `bridge audio ready` non portano ancora `sessionId`
 né `occurrenceId`, quindi il correlamento con il lato Hub resta temporale.
+
+## Build + installazione 6C.2B-test-r1 — 11 dicembre 2026
+
+- Scope: incremento 6C.2B (dettaglio Artist/Album e coerenza visiva di Home).
+  Diagnosi, modifiche e contratti nel report
+  [6C.2B-Artist-Album-Visual-Completion](6C.2B-Artist-Album-Visual-Completion.md);
+  qui solo build, installazione e stato del binario.
+- Gate verdi prima della build sull'albero di lavoro: `tsc --noEmit`, expo lint,
+  Jest 461 suite / 3.957 test, `architecture:check` 8/8, `git diff --check`,
+  integrità patch (`expo-router+55.0.13`, `yuzic-engine+1.3.2`, confermate con
+  `git apply --reverse --check`). Rieseguiti dopo i commit locali: `TSC`, `LINT`,
+  `ARCH` e `JEST` di nuovo verdi.
+- Prerequisito: `npm prune --omit=dev --ignore-scripts`, poi preflight
+  `-CheckOnly` → `Ready: com.arinora.rawarr.test, 2.19.1-lv.1-test, versionCode
+  59, signer fac61745…`.
+- Build: `tools/fork/build-apk.ps1 -Channel Test -Phase 6C.2B-test-r1
+  -OutputDirectory build/6c2b-apk` → BUILD SUCCESSFUL in 5m 59s. Artefatto
+  `Yuzic-Test-2.19.1-lv.1-fase-6C.2B-test-r1-arm64.apk`, 47.961.126 byte,
+  SHA-256 `4614dc55d6aa5919b1ee58741b73f5b9b1e9c8e2c1eaac0b8f639f4e95057e7e`,
+  commit `a8faf22e` con working tree sporco (le modifiche poi committate come
+  `45aa318c`/`63b70edb`/`cdf62cfc`/`bdb9012b`). Dev deps ripristinati subito dopo
+  con `npm install --include=dev --ignore-scripts`; `app.json` e i file Android
+  `.test` tornati byte identici.
+- Dispositivo: il **Samsung SM-S9420** è presente su due trasporti dello stesso
+  telefono (IP `192.168.1.36:39087` e USB `RFGL638GZMY`), quindi ogni comando
+  successivo usa `-s`; il **Mi MIX 2S** non è collegato e non è stato aggiornato.
+- `adb -s 192.168.1.36:39087 install -r …6C.2B-test-r1…` → **Success** (streamed,
+  nessuna disinstallazione).
+- Verifica on-device: `sha256sum` di `base.apk` = `4614dc55…`, identico ad
+  APK/manifest/puntatore; `versionCode=59 minSdk=24 targetSdk=36`,
+  `versionName=2.19.1-lv.1-test`, `signatures=[51ed3f60]` (certificato Test
+  esistente), `lastUpdateTime=2026-12-11 08:42:43` con
+  `firstInstallTime=2026-11-14 16:22:51` invariato → aggiornamento in-place con
+  dati conservati. Display 1080×2340 a 480dpi, cioè 360dp di larghezza: il caso
+  stretto fra quelli da osservare.
+- L'app è stata avviata e portata in foreground (`KEYCODE_WAKEUP`,
+  `wm dismiss-keyguard`, `cmd statusbar collapse`, launcher intent). **Nessuna
+  verifica funzionale eseguita dall'agente**: l'11 dicembre il proprietario ha
+  riservato a sé le prove a schermo, quindi i sette casi del report restano suoi.
+- Puntatore `build/current-test-apk.json` aggiornato a 6C.2B-test-r1 con
+  `previousPhase`/`previousSha256` di A2-test-r1 conservati.
+
+Il gate pendente resta il collaudo del proprietario, su questo binario:
+`Amica (con Madame)`, `Instant Crush`, chip di intenti, Scelte rapide a 360dp,
+collage del mix, destinazioni di *Recenti* e artwork di *Ciao Baby* letto
+dall'anello Diagnostica.
