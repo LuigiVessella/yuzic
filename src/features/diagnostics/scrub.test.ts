@@ -24,6 +24,12 @@ describe('scrubText', () => {
     expect(out).toBe('https://bridge.example/v1/sessions/<redacted>/audio local:song:ext:externalStreaming:<redacted> Authorization: Bearer <redacted>');
   });
 
+  it('redacts an acquisition handle while keeping the endpoint that failed', () => {
+    const out = scrubText('Could not stop https://bridge.example:8447/v1/acquisitions/acq_7f2c/cancel');
+
+    expect(out).toBe('Could not stop https://bridge.example:8447/v1/acquisitions/<redacted>/cancel');
+  });
+
   it('drops a Subsonic token and salt, keeping the endpoint', () => {
     const out = scrubText(SUBSONIC_TOKEN);
 

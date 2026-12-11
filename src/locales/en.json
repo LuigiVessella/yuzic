@@ -1418,7 +1418,10 @@
       "saveAsDefaultAlbums": "Save as default for albums",
       "saveAsDefaultTracks": "Save as default for tracks",
       "qualityProfile": "Quality Profile",
-      "perTrack": "One request will be sent per track."
+      "perTrack": "One request will be sent per track.",
+      "hub": "Unified wishlist hub",
+      "hubDescription": "Acquires it wherever it can and reports back here",
+      "hubRequested": "Already requested"
     },
     "serverStatus": {
       "onServer": "In Library",
@@ -1512,12 +1515,37 @@
     "openArtist": "Go to artist",
     "openArrival": "Open",
     "artistLabel": "Artist",
+    "hub": {
+      "started": "Asked the hub for {{title}}.",
+      "refused": "The hub refused the request.",
+      "noIdentity": "No source reference to ask for it by.",
+      "uncertain": "Some tracks haven't been confirmed yet.",
+      "cancel": "Stop asking the hub",
+      "cancelled": "Stopped — the hub will look no further.",
+      "cancelUnreachable": "The hub couldn't be reached to stop it."
+    },
     "status": {
       "processing": "Waiting for library import",
       "queued": "Queued",
+      "searching": "Looking for a copy",
+      "reconciling": "Waiting to be confirmed",
       "downloading": "Downloading · {{progress}}%",
       "failed": "Didn't arrive",
       "arrived": "In your library"
+    },
+    "errors": {
+      "SOURCE_NOT_FOUND": "No source has this track.",
+      "SOURCE_MISMATCH": "The source found something else.",
+      "SOURCE_AMBIGUOUS": "The source couldn't settle which recording this is.",
+      "LIBRARY_UNAVAILABLE": "The library wasn't reachable.",
+      "LIBRARY_IDENTITY_UNVERIFIED": "The library didn't confirm the record.",
+      "IMPORT_PATH_UNVERIFIED": "The file landed somewhere unreadable.",
+      "JOB_STATE_UNAVAILABLE": "The job's state couldn't be read.",
+      "ALREADY_OWNED_UNVERIFIED": "Your library may already have it.",
+      "DOWNLOAD_FAILED": "The download failed.",
+      "DOWNLOAD_START_UNCERTAIN": "It's unclear whether it started.",
+      "UPSTREAM_OUTCOME_UNKNOWN": "The hub lost track of it.",
+      "IDEMPOTENCY_CONFLICT": "It was already asked for differently."
     },
     "filters": {
       "title": "Filter"

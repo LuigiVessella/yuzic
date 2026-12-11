@@ -80,8 +80,20 @@ describe('wantArtist', () => {
 });
 
 describe('wantTrack', () => {
-  it('is the title and artist a downloader is asked for', () => {
+  it('is the title and artist a downloader is asked for, plus what it is a want of', () => {
     expect(wantTrack(want({ unit: 'track', title: 'Idioteque' })))
-      .toEqual({ title: 'Idioteque', artist: 'Radiohead' });
+      .toEqual({ title: 'Idioteque', artist: 'Radiohead', localId: makeLocalId('album', DEEZER, '12345') });
+  });
+
+  it('carries the provider ids and length a hub Get is addressed by', () => {
+    // A downloader searches by name, so it never needed these. The hub addresses
+    // a track by a provider id, and a want that lost them cannot be got.
+    const track = wantTrack(want({
+      unit: 'track',
+      title: 'Idioteque',
+      externalIds: { deezerId: '777', isrc: 'USUM7100001' },
+    }));
+
+    expect(track.externalIds).toEqual({ deezerId: '777', isrc: 'USUM7100001' });
   });
 });

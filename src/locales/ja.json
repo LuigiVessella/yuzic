@@ -1405,7 +1405,10 @@
       "saveAsDefaultAlbums": "アルバムの既定として保存",
       "saveAsDefaultTracks": "曲の既定として保存",
       "qualityProfile": "品質プロファイル",
-      "perTrack": "曲ごとにリクエストを送信します。"
+      "perTrack": "曲ごとにリクエストを送信します。",
+      "hub": "統合ウィッシュリストハブ",
+      "hubDescription": "入手できる元から取得し、ここに戻します",
+      "hubRequested": "すでにリクエスト済み"
     },
     "serverStatus": {
       "onServer": "ライブラリ内",
@@ -1489,12 +1492,37 @@
     "openArtist": "アーティストへ移動",
     "openArrival": "開く",
     "artistLabel": "アーティスト",
+    "hub": {
+      "started": "ハブに {{title}} を依頼しました。",
+      "refused": "ハブはリクエストを断りました。",
+      "noIdentity": "依頼するためのソース識別子がありません。",
+      "uncertain": "一部の曲はまだ確定していません。",
+      "cancel": "ハブへの依頼を取り消す",
+      "cancelled": "取り消しました。ハブは探しません。",
+      "cancelUnreachable": "ハブに到達できず取り消せませんでした。"
+    },
     "status": {
       "processing": "ライブラリへの取り込み待ち",
       "queued": "待機中",
+      "searching": "コピーを探しています",
+      "reconciling": "確認待ち",
       "downloading": "ダウンロード中 · {{progress}}%",
       "failed": "届きませんでした",
       "arrived": "ライブラリにあります"
+    },
+    "errors": {
+      "SOURCE_NOT_FOUND": "この曲を持つソースがありません。",
+      "SOURCE_MISMATCH": "ソースは別のものを見つけました。",
+      "SOURCE_AMBIGUOUS": "ソースが録音を一択にできません。",
+      "LIBRARY_UNAVAILABLE": "ライブラリに到達できませんでした。",
+      "LIBRARY_IDENTITY_UNVERIFIED": "ライブラリが記録を確定できませんでした。",
+      "IMPORT_PATH_UNVERIFIED": "ファイルを読めない場所に置かれました。",
+      "JOB_STATE_UNAVAILABLE": "ジョブの状態を読めませんでした。",
+      "ALREADY_OWNED_UNVERIFIED": "ライブラリに既にあるかもしれません。",
+      "DOWNLOAD_FAILED": "ダウンロードに失敗しました。",
+      "DOWNLOAD_START_UNCERTAIN": "開始したか確かめられません。",
+      "UPSTREAM_OUTCOME_UNKNOWN": "ハブがジョブを見失いました。",
+      "IDEMPOTENCY_CONFLICT": "別の形で既に依頼されています。"
     },
     "filters": {
       "title": "絞り込み"

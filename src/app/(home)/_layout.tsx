@@ -10,6 +10,7 @@ import { ServerReachabilityWatcher } from '@/features/connectivity/ServerReachab
 import { AutoDownloadWatcher } from '@/features/downloads/AutoDownloadWatcher';
 import { DownloadersQueueProvider } from '@/features/downloaders/DownloadersQueueContext';
 import { useWantArrivalWatcher } from '@/features/wants/useWantArrivalWatcher';
+import { useHubWants } from '@/features/wants/useHubWants';
 import { AccountSheetProvider } from '@/features/settings/AccountSheetContext';
 
 /**
@@ -53,6 +54,12 @@ export default function HomeLayout() {
   // loop below, which is untouched by this) and resolves any want whose
   // entity has actually shown up, by any route — never gated on jobRef.
   useWantArrivalWatcher();
+
+  // The hub's half of the same watch: a Get recorded against a want is re-read on
+  // the schedule its own state implies, so a phone that was asleep, or offline, or
+  // simply closed finds out what happened rather than assuming. Arrival above
+  // settles what landed; this settles what is still coming.
+  useHubWants();
 
   useEffect(() => {
     isOfflineRef.current = isOffline;

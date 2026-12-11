@@ -1411,7 +1411,10 @@
       "saveAsDefaultAlbums": "Enregistrer par défaut pour les albums",
       "saveAsDefaultTracks": "Enregistrer par défaut pour les titres",
       "qualityProfile": "Profil de qualité",
-      "perTrack": "Une demande sera envoyée pour chaque morceau."
+      "perTrack": "Une demande sera envoyée pour chaque morceau.",
+      "hub": "Hub liste d’envies unifiée",
+      "hubDescription": "Va le chercher où il peut et rend compte ici",
+      "hubRequested": "Déjà demandé"
     },
     "serverStatus": {
       "onServer": "Dans la bibliothèque",
@@ -1495,12 +1498,37 @@
     "openArtist": "Aller à l’artiste",
     "openArrival": "Ouvrir",
     "artistLabel": "Artiste",
+    "hub": {
+      "started": "Demande envoyée au hub pour {{title}}.",
+      "refused": "Le hub a refusé la demande.",
+      "noIdentity": "Aucune référence de source pour la formuler.",
+      "uncertain": "Certaines pistes ne sont pas encore confirmées.",
+      "cancel": "Arrêter la demande au hub",
+      "cancelled": "Arrêté — le hub ne cherchera plus.",
+      "cancelUnreachable": "Le hub était injoignable pour l’arrêter."
+    },
     "status": {
       "processing": "En attente d?import dans la biblioth?que",
       "queued": "En attente",
+      "searching": "Recherche d’une copie",
+      "reconciling": "En attente de confirmation",
       "downloading": "Téléchargement · {{progress}} %",
       "failed": "Non reçu",
       "arrived": "Dans votre bibliothèque"
+    },
+    "errors": {
+      "SOURCE_NOT_FOUND": "Aucune source ne possède ce morceau.",
+      "SOURCE_MISMATCH": "La source a trouvé autre chose.",
+      "SOURCE_AMBIGUOUS": "La source n’a pas pu trancher l’enregistrement.",
+      "LIBRARY_UNAVAILABLE": "La bibliothèque était injoignable.",
+      "LIBRARY_IDENTITY_UNVERIFIED": "La bibliothèque n’a pas confirmé la fiche.",
+      "IMPORT_PATH_UNVERIFIED": "Le fichier est arrivé dans un chemin illisible.",
+      "JOB_STATE_UNAVAILABLE": "L’état de la tâche n’a pas pu être lu.",
+      "ALREADY_OWNED_UNVERIFIED": "Votre bibliothèque l’a peut-être déjà.",
+      "DOWNLOAD_FAILED": "Le téléchargement a échoué.",
+      "DOWNLOAD_START_UNCERTAIN": "Impossible de dire s’il a démarré.",
+      "UPSTREAM_OUTCOME_UNKNOWN": "Le hub a perdu la trace de la tâche.",
+      "IDEMPOTENCY_CONFLICT": "Elle a déjà été demandée autrement."
     },
     "filters": {
       "title": "Filtrer"

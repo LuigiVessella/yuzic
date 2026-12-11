@@ -98,7 +98,11 @@ function scrubUrl(url: string): string {
 export function scrubText(text: string): string {
   return text
     .replace(URL_PATTERN, scrubUrl)
-    .replace(/(\/v1\/sessions\/|local:song:ext:externalStreaming:)[a-z0-9_-]+/gi, `$1${REDACTED}`)
+    // Both idents address a resource the device token alone can act on — a lease
+    // to stream, a running acquisition to cancel — and both arrive here the same
+    // way: a native or fetch error that interpolated the failing path into prose.
+    // The endpoint survives, which is the diagnosable half; the handle does not.
+    .replace(/(\/v1\/sessions\/|\/v1\/acquisitions\/|local:song:ext:externalStreaming:)[a-z0-9_-]+/gi, `$1${REDACTED}`)
     .replace(/\bBearer\s+[a-z0-9._~+/=-]+/gi, `Bearer ${REDACTED}`);
 }
 

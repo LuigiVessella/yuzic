@@ -22,6 +22,7 @@ import statsReducer from './slices/statsSlice';
 import listeningReducer from './slices/listeningSlice';
 import offlineMutationsReducer from './slices/offlineMutationsSlice';
 import searchHistoryReducer, { normalizeSearchHistoryEntries } from './slices/searchHistorySlice';
+import { migrateWants } from './slices/wantsGet';
 import wantsReducer from './slices/wantsSlice';
 import ratingsReducer from './slices/ratingsSlice';
 
@@ -128,7 +129,16 @@ const searchHistoryPersistConfig = {
 };
 // Save-only intent store; a saved want is cheap and rare (user taps) so no
 // throttle is needed — matches downloaders/servers, which also write as-is.
-const wantsPersistConfig = { key: 'wants', storage };
+// v1 adds the Hub Get record and moves album wants onto their own origin; see
+// `migrateWants` — the write happens on a confirmation, *before* the request
+// goes out, which is the reason this slice now stores anything about a job at
+// all when everything else about one is still read live.
+const wantsPersistConfig = {
+  key: 'wants',
+  storage,
+  version: 1,
+  migrate: (state: any): Promise<any> => Promise.resolve(migrateWants(state)),
+};
 // Ratings the user gave since the last sync. Persisted for the same reason it
 // exists at all: the catalog on disk still holds the pre-rating value, so an
 // overlay that died with the process would show the rating vanishing on the

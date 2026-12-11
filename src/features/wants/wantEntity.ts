@@ -19,9 +19,9 @@
  */
 import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
-import { makeLocalId, parseLocalId } from '@/domain/identity/LocalId';
+import { makeLocalId, parseLocalId, type LocalId } from '@/domain/identity/LocalId';
 import { integrationProvenance, type Provenance } from '@/domain/identity/Provenance';
-import { normalizeExternalIds } from '@/domain/identity/ExternalIds';
+import { normalizeExternalIds, type ExternalIds } from '@/domain/identity/ExternalIds';
 import { artistCoverSubject, missingCover } from '@/domain/entities/Cover';
 import type { Want } from '@/state/redux/slices/wantsSlice';
 
@@ -78,8 +78,23 @@ export function wantArtist(want: Want): Artist {
   };
 }
 
-/** The single track a track want asks a downloader for. */
-export const wantTrack = (want: Want): { title: string; artist: string } => ({
+/**
+ * The single track a track want asks a downloader or the hub for.
+ *
+ * Carries the want's own identity as well as its name: a downloader searches on
+ * title and artist, the hub addresses an acquisition by a provider id, and the
+ * review sheet finds the want by `localId` to attach a Get record to it. A want
+ * saved with no ids keeps the first route and simply goes without the second.
+ */
+export const wantTrack = (want: Want): {
+  title: string;
+  artist: string;
+  localId: LocalId;
+  externalIds?: ExternalIds;
+  durationMs?: number;
+} => ({
   title: want.title,
   artist: want.artist,
+  localId: want.localId,
+  ...(want.externalIds ? { externalIds: want.externalIds } : {}),
 });

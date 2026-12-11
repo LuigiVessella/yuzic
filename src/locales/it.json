@@ -1418,7 +1418,10 @@
       "saveAsDefaultAlbums": "Salva come predefinito per gli album",
       "saveAsDefaultTracks": "Salva come predefinito per le tracce",
       "qualityProfile": "Profilo di qualità",
-      "perTrack": "Verrà inviata una richiesta per ogni brano."
+      "perTrack": "Verrà inviata una richiesta per ogni brano.",
+      "hub": "Hub lista dei desideri unificata",
+      "hubDescription": "Lo recupera dove può e qui ne dà conto",
+      "hubRequested": "Già richiesto"
     },
     "serverStatus": {
       "onServer": "Sul server",
@@ -1512,12 +1515,37 @@
     "openArtist": "Vai all'artista",
     "openArrival": "Apri",
     "artistLabel": "Artista",
+    "hub": {
+      "started": "Richiesto all'hub: {{title}}.",
+      "refused": "L'hub ha rifiutato la richiesta.",
+      "noIdentity": "Nessun riferimento di fonte per richiederlo.",
+      "uncertain": "Alcuni brani non sono ancora confermati.",
+      "cancel": "Ferma la richiesta all'hub",
+      "cancelled": "Fermato: l'hub non cercherà più.",
+      "cancelUnreachable": "L'hub non era raggiungibile per fermarlo."
+    },
     "status": {
       "processing": "In attesa dell'importazione della libreria",
       "queued": "In coda",
+      "searching": "In cerca di una copia",
+      "reconciling": "In attesa di conferma",
       "downloading": "Download · {{progress}}%",
       "failed": "Non è arrivato",
       "arrived": "Nella tua libreria"
+    },
+    "errors": {
+      "SOURCE_NOT_FOUND": "Nessuna fonte ha questo brano.",
+      "SOURCE_MISMATCH": "La fonte ha trovato altro.",
+      "SOURCE_AMBIGUOUS": "La fonte non ha deciso quale registrazione.",
+      "LIBRARY_UNAVAILABLE": "La libreria non era raggiungibile.",
+      "LIBRARY_IDENTITY_UNVERIFIED": "La libreria non ha confermato la scheda.",
+      "IMPORT_PATH_UNVERIFIED": "Il file è finito in un percorso illeggibile.",
+      "JOB_STATE_UNAVAILABLE": "Lo stato del lavoro non era leggibile.",
+      "ALREADY_OWNED_UNVERIFIED": "Può darsi che la libreria lo abbia già.",
+      "DOWNLOAD_FAILED": "Il download è fallito.",
+      "DOWNLOAD_START_UNCERTAIN": "Non è chiaro se sia partito.",
+      "UPSTREAM_OUTCOME_UNKNOWN": "L'hub ha perso le tracce del lavoro.",
+      "IDEMPOTENCY_CONFLICT": "Era già stato richiesto in modo diverso."
     },
     "filters": {
       "title": "Filtra"

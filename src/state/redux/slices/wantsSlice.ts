@@ -4,10 +4,28 @@ import type { LocalId } from '@/domain/identity/LocalId';
 import type { ExternalIds } from '@/domain/identity/ExternalIds';
 import type { CoverSource } from '@/domain/entities/Cover';
 import type { DownloaderId } from '@/state/redux/slices/downloadersSlice';
+import {
+  applyClearWantGet,
+  applyRecordWantGet,
+  applyResolveWantGet,
+  clearWantGet,
+  recordWantGet,
+  resolveWantGet,
+  type WantGetRecord,
+} from './wantsGet';
 
 export type WantUnit = 'track' | 'album' | 'artist';
 
-export type WantOrigin = 'search' | 'shelf' | 'artist-page' | 'manual';
+/**
+ * Where a want was saved from, which is also where its row leads back.
+ *
+ * `album-page` exists because the album screen was stamping `artist-page` —
+ * the value carried over from a shared row layout rather than from a decision —
+ * so a want saved from an album was recorded as having come from an artist.
+ * `'artist-page'` still means an artist, which is all it ever did mean, and the
+ * `wants` migration rewrites the album wants that were stored under it.
+ */
+export type WantOrigin = 'search' | 'shelf' | 'artist-page' | 'album-page' | 'manual';
 
 /**
  * The Get that was sent for a want, as the want remembers it.
@@ -44,6 +62,11 @@ interface WantJobRef {
  *
  * `jobRef` is populated when a Get is dispatched for this want; the want only
  * references the job, it never owns it, and nothing here ever starts one.
+ *
+ * `get` is the hub's half of the same idea, and the one part of a Get that *is*
+ * stored rather than read live: the idempotency key has to survive the app
+ * between the confirmation and the request, or a phone that loses a response can
+ * only ask again. Its shape and its reducers live in `wantsGet`.
  */
 export interface Want {
   localId: LocalId;
@@ -54,6 +77,7 @@ export interface Want {
   cover?: CoverSource;
   origin: WantOrigin;
   jobRef?: WantJobRef;
+  get?: WantGetRecord;
   createdAt: number;
   updatedAt: number;
 }
@@ -117,11 +141,18 @@ const wantsSlice = createSlice({
    * Wired to the action rather than dispatched beside it, because the one
    * caller that removes a server should not have to remember every slice that
    * kept something for it — and the next caller would not.
+   *
+   * The three Get handlers are wired the same way from `wantsGet`: they are
+   * this slice's state, and keeping them in their own module is about what a
+   * reader has to hold in mind, not about where the state lives.
    */
   extraReducers: builder => {
     builder.addCase(removeServer, (state, action) => {
       delete state.byServer[action.payload];
     });
+    builder.addCase(recordWantGet, applyRecordWantGet);
+    builder.addCase(resolveWantGet, applyResolveWantGet);
+    builder.addCase(clearWantGet, applyClearWantGet);
   },
 });
 

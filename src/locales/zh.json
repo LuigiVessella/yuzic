@@ -1405,7 +1405,10 @@
       "saveAsDefaultAlbums": "保存为专辑的默认设置",
       "saveAsDefaultTracks": "保存为歌曲的默认设置",
       "qualityProfile": "质量配置",
-      "perTrack": "每首歌曲将分别发送一个请求。"
+      "perTrack": "每首歌曲将分别发送一个请求。",
+      "hub": "统一心愿单中枢",
+      "hubDescription": "从能拿到的来源获取，并在此回报",
+      "hubRequested": "已发送请求"
     },
     "serverStatus": {
       "onServer": "已在库中",
@@ -1489,12 +1492,37 @@
     "openArtist": "转到艺人",
     "openArrival": "打开",
     "artistLabel": "艺人",
+    "hub": {
+      "started": "已向中枢请求《{{title}}》。",
+      "refused": "中枢拒绝了该请求。",
+      "noIdentity": "没有可用来请求的来源标识。",
+      "uncertain": "部分曲目尚未确认。",
+      "cancel": "停止向中枢请求",
+      "cancelled": "已停止 — 中枢不会再寻找。",
+      "cancelUnreachable": "无法联系中枢来停止它。"
+    },
     "status": {
       "processing": "等待导入音乐库",
       "queued": "排队中",
+      "searching": "正在寻找副本",
+      "reconciling": "等待确认",
       "downloading": "正在下载 · {{progress}}%",
       "failed": "未能获取",
       "arrived": "已在音乐库中"
+    },
+    "errors": {
+      "SOURCE_NOT_FOUND": "没有任何来源有这个曲目。",
+      "SOURCE_MISMATCH": "来源找到的是别的东西。",
+      "SOURCE_AMBIGUOUS": "来源无法确定是哪版录音。",
+      "LIBRARY_UNAVAILABLE": "音乐库无法访问。",
+      "LIBRARY_IDENTITY_UNVERIFIED": "音乐库未能确认该记录。",
+      "IMPORT_PATH_UNVERIFIED": "文件落在了无法读取的位置。",
+      "JOB_STATE_UNAVAILABLE": "无法读取任务状态。",
+      "ALREADY_OWNED_UNVERIFIED": "音乐库中可能已经有了。",
+      "DOWNLOAD_FAILED": "下载失败。",
+      "DOWNLOAD_START_UNCERTAIN": "无法确定是否已开始。",
+      "UPSTREAM_OUTCOME_UNKNOWN": "中枢失去了对该任务的跟踪。",
+      "IDEMPOTENCY_CONFLICT": "已以不同方式请求过。"
     },
     "filters": {
       "title": "筛选"
