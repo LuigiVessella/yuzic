@@ -7,9 +7,9 @@ import { ensureContrast, isDark } from './color';
  * The app's look used to be spread across code — two palettes written inline
  * in `useTheme`, and an accent, a corner preset, a density, cover tinting and
  * the translucent dock each read from their own setting by whichever component
- * cared. Here they become one value, which the appearance settings edit in
- * place. There is one theme, and every option on it is the user's to change;
- * every hook that draws the app reads it, and none reads the settings directly.
+ * cared. Here they become one value per appearance profile. The appearance
+ * settings edit the active profile, forking the bundled default first; every
+ * hook that draws the app reads that active theme, not the settings directly.
  */
 
 type Scheme = 'light' | 'dark';

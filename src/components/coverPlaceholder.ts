@@ -58,8 +58,8 @@ export function initialsFor(name: string): string {
   if (!trimmed) return '';
   const withoutArticle = trimmed.replace(ARTICLES, '') || trimmed;
 
-  // Letters and digits of any script, so Japanese and Chinese titles — four of
-  // the app's locales — get their first character rather than nothing.
+  // Letters and digits of any script, so Japanese and Chinese titles — two of
+  // the app's five locales — get their first character rather than nothing.
   const words = withoutArticle
     .split(/[\s\-–—_/|·,:]+/)
     .map(word => Array.from(word).find(char => /[\p{L}\p{N}]/u.test(char)) ?? '')

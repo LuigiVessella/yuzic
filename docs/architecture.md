@@ -320,6 +320,19 @@ Otherwise the queue, index and segment ownership are projected through the same
 retained indices before the engine is reloaded. Duplicate song ids therefore do
 not move the playhead to another occurrence during recovery.
 
+**A prepared native subset is not the logical queue.** `projectPlayerQueue`
+matches each native item to a distinct logical occurrence, including repeated
+song ids. When the native answer is a non-empty, ordered strict subset and every
+omitted row carries a recording reference, the logical queue and its successors
+are retained and `resourceIndices` maps the native position back to it. An
+unknown or reordered native queue still wins, as does removal of an unreferenced
+row: preserving every subset would resurrect genuine native deletions. Empty
+snapshots remain transient at the callers. Before moving the pointer,
+`playbackCoordinator` also verifies that the resource at the projected index has
+the media id the track event announced; a stale index cannot rename the event as
+whichever song now occupies that slot. Pending Bridge entries stay outside the
+native queue and Redux remains a projection of persistible content only.
+
 A remote stream error during a detected outage pauses playback and keeps the
 entire queue. Repeated native network errors also preserve the queue after
 automatic recovery is exhausted. The player offers Retry after connectivity
@@ -482,6 +495,20 @@ is solely the engine queue's decision. The same `nextIndex` drives the
 MediaSession's Next command, which is therefore hidden when the queue has no
 prepared successor — an ephemeral Bridge track has none natively, and its
 successors are JS pending candidates the session cannot prepare (see §3).
+
+**MediaSession availability follows the pressed command, not natural
+exhaustion.** `MediaSessionTransport.kt` computes Next from `skipNextIndex`, so
+repeat-one cannot expose a Next that merely reloads the current song. Both Next
+spellings are added only for a prepared native successor and are explicitly
+removed when that successor disappears. Previous may restart the current track;
+`PreviousMediaItem` is narrower and is available only when a strict predecessor
+exists. The service routes all of them through `EngineCore`, and queue edits,
+manual advances and the crossover midpoint all notify the session that its
+commands may have changed. The same route serves lock screen, notification and
+Android Auto, with no JavaScript dependency for resources already prepared.
+Initial host and car queue events now carry the same occurrence tag as later
+transitions. A pending Bridge candidate still enables nothing natively: it needs
+JavaScript for preparation, activation, lease and reporting.
 
 **The car's library is built in two halves.** `useCarPlayBrowseTree` gathers
 it and turns each song into a row through the phone queue's own
@@ -862,6 +889,12 @@ parsed, which is the part a person feels as a slow start. Worth doing before
 paged reads rather than instead of them — and past 50,000 distinct refs the
 sharing stops, at which point the heap starts tracking these figures too.
 
+A reproducible synthetic benchmark now measures 5k, 20k and 80k-track
+serialization, parsing, simulated chunked hydration, index construction and
+desktop memory without changing this model. See `tools/performance/README.md`.
+Its Node/V8 figures are real desktop measurements, not Hermes/device evidence
+or a promise of normalized-schema savings.
+
 ### Adding a new library-shaped resource
 
 Add it to `CATALOG_RESOURCES` in `catalogQueries.ts` — a cache key and a fetch,
@@ -998,15 +1031,17 @@ answer that, and which one a job uses depends on how many providers can do it.
 - **Typed capabilities, served by a broker**, for jobs more than one provider
   can do. `providers/contracts/Capabilities.ts` is a map of capability name to
   the function a provider supplies — `artist.enrich` (biography and tags),
-  `catalogue.album`, `catalogue.search`. A provider
+  `catalogue.album`, `catalogue.song`, `catalogue.search`. A provider
   (`providers/contracts/Provider.ts`) declares `Partial<CapabilityMap>` plus
   its presentation, auth tier and `testConnection`. `providers/registry/capabilityBroker.ts`
   answers "who can serve this, in what order": a provider must declare the
   capability, be reachable, and be allowed by the user's policy for that
   feature, and enumeration never invokes one. The declared providers today are
   the keyless integrations in `providers/registry/keyless.ts` (Deezer,
-  MusicBrainz, Last.fm, LRCLIB); `enrichmentBroker.ts` serves Last.fm for artist
-  biography and tags.
+  MusicBrainz, Last.fm); `enrichmentBroker.ts` serves Last.fm for artist
+  biography and tags. LRCLIB is not a broker provider: it is declared for the
+  lyrics use in `providers/registry/sources.ts` and resolved by
+  `features/lyrics/resolveLyrics.ts`.
 - **Pictures are one rule, not a capability.** Every artist and album image,
   wherever it is drawn (tile, row, hero, player, CarPlay), goes through
   `features/artwork/coverResolution.ts`: (1) the item's own source — mappers
@@ -1135,10 +1170,11 @@ acquiring. The two are deliberately different code paths.
   `DownloadersQueueContext` poll still runs untouched — it *causes* the rescan
   that makes arrival observable; only the completion *signal* moved off
   queue-disappearance. There is no "Arrived" collection; Recently Added serves it.
-- **One Downloads screen** (`features/downloads/`) shows on-device **Offline** and
-  server-side **Downloaders** as distinct sections (never conflated), the latter
-  surfacing all activity a provider reports including jobs started outside yuzic,
-  reading the single shared `useDownloadersQueue` poll.
+- **Downloads and Downloaded are different destinations.** `DownloadsScreen`
+  (`features/downloads/`) shows only server-side downloader activity, including
+  jobs started outside yuzic, through the single shared `useDownloadersQueue`
+  poll. Music already saved on this device is the Library **Downloaded**
+  collection, backed by `features/offline/`; it is not a section of that screen.
 
 A wanted transfer reported as inactive at 100% is shown as waiting for library
 import (`processing`), not queued or arrived. Only the synced catalog confirms
@@ -1430,13 +1466,17 @@ average completion and the hour histogram. Tune these *against a week of real
 data*, not against argument. The ordering matters: a constant defended before
 it is measured is one that gets defended afterwards because it already shipped.
 
-## 12. The theme — one object, derived palettes
+## 12. The theme — active profiles, derived palettes
 
-The app's look is data: a single `Theme` in the appearance slice, edited by
-`editTheme` and read through `useActiveTheme()`. It holds the accent, a light
-and a dark palette, shape (corner radius, list density, text size), surface
-(background source, blur, dim, cover tint) and components (dock shape,
-tab labels, player layout).
+The app's look is data: a `Theme` in the active appearance profile, edited by
+`editTheme` and read through `useActiveTheme()`. `settingsAppearance` persists
+`profiles` and `activeProfileId`. The bundled default profile is always present
+and is not edited in place: the first edit made while it is selected creates a
+custom copy and activates it through `editActiveTheme`. Each theme holds the
+accent, a light and a dark palette, shape (corner radius, list density, text
+size), surface (background source, blur, dim, cover tint) and components (dock
+shape, tab labels, player layout). `liveAccent` is runtime-only and is not
+persisted.
 
 Three rules keep it honest.
 

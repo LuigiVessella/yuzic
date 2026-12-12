@@ -8,6 +8,7 @@ import { serverProvenance } from '@/domain/identity/Provenance';
 import { createPlaybackCoordinator, type PlaybackCoordinatorDeps } from './playbackCoordinator';
 import { rememberResource } from './knownResources';
 import { takeFinishedListen } from './listenMeter';
+import { recordingReference } from './recordingReference';
 
 const provenance = serverProvenance('srv-1');
 
@@ -43,6 +44,14 @@ const resource = (nativeId: string, contentKind: ContentKind = 'song'): Playable
   song: song(nativeId, contentKind),
   streamUrl: `https://server.test/stream/${nativeId}`,
 });
+
+const occurrence = (nativeId: string, contentKind: ContentKind, occurrenceId: string): PlayableResource => {
+  const playable = resource(nativeId, contentKind);
+  return {
+    ...playable,
+    reference: recordingReference(playable.song, occurrenceId, 'autoplay', 'ready'),
+  };
+};
 
 const itemFor = (nativeId: string): MediaItem => ({
   mediaId: makeLocalId('song', provenance, nativeId),
@@ -302,6 +311,136 @@ describe('finding the track that started', () => {
     h.coordinator.onActiveTrackChanged({ mediaId: 'unknown', url: '' });
 
     expect(h.active).toEqual([]);
+  });
+});
+
+describe('native prepared-queue projection', () => {
+  it('keeps a local successor when a reduced native snapshot covers only local → external', () => {
+    const local = occurrence('1', 'song', 'local-seed');
+    const external = occurrence('2', 'externalStream', 'external-1');
+    const localSuccessor = occurrence('3', 'song', 'local-next');
+    const h = harness({
+      queue: [local, external, localSuccessor],
+      current: local,
+      nativeQueue: [itemFor('1'), itemFor('2')],
+      nativeIndex: 1,
+    });
+
+    h.coordinator.onActiveTrackChanged(itemFor('2'));
+
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['local-seed', 'external-1', 'local-next']);
+    expect(h.active).toEqual([{ index: 1, id: '2' }]);
+  });
+
+  it('keeps the next external occurrence when the native queue contains only the current one', () => {
+    const current = occurrence('1', 'externalStream', 'external-1');
+    const successor = occurrence('2', 'externalStream', 'external-2');
+    const h = harness({
+      queue: [current, successor],
+      current,
+      nativeQueue: [itemFor('1')],
+      nativeIndex: 0,
+    });
+
+    h.coordinator.onActiveTrackChanged(itemFor('1'));
+
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['external-1', 'external-2']);
+    expect(h.active).toEqual([{ index: 0, id: '1' }]);
+  });
+
+  it('maps duplicate native ids back to their distinct logical occurrences in a reduced queue', () => {
+    const first = occurrence('1', 'song', 'duplicate-1');
+    const external = occurrence('2', 'externalStream', 'external-1');
+    const second = occurrence('1', 'song', 'duplicate-2');
+    const h = harness({
+      queue: [first, external, second],
+      current: external,
+      nativeQueue: [itemFor('1'), itemFor('1')],
+      nativeIndex: 1,
+    });
+
+    h.coordinator.onActiveTrackChanged(itemFor('1'));
+
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['duplicate-1', 'external-1', 'duplicate-2']);
+    expect(h.active).toEqual([{ index: 2, id: '1' }]);
+  });
+
+  it('locates the reported occurrence instead of trusting an index from an obsolete snapshot', () => {
+    const local = occurrence('1', 'song', 'local-seed');
+    const external = occurrence('2', 'externalStream', 'external-1');
+    const localSuccessor = occurrence('3', 'song', 'local-next');
+    const h = harness({
+      queue: [local, external, localSuccessor],
+      current: local,
+      nativeQueue: [itemFor('1')],
+      nativeIndex: 0,
+    });
+
+    // The track event is newer than the queue/index snapshot visible to React.
+    h.coordinator.onActiveTrackChanged(itemFor('2'));
+
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['local-seed', 'external-1', 'local-next']);
+    expect(h.active).toEqual([{ index: 1, id: '2' }]);
+  });
+
+  it('preserves logical ownership through local → external → local', () => {
+    const local = occurrence('1', 'song', 'local-seed');
+    const external = occurrence('2', 'externalStream', 'external-1');
+    const successor = occurrence('3', 'song', 'local-next');
+    const scenario = {
+      queue: [local, external, successor],
+      current: local,
+      nativeQueue: [itemFor('1'), itemFor('2'), itemFor('3')],
+      nativeIndex: 0,
+    };
+    const h = harness(scenario);
+
+    h.coordinator.onActiveTrackChanged(itemFor('1'));
+    scenario.nativeIndex = 1;
+    h.coordinator.onActiveTrackChanged(itemFor('2'));
+    // A later native answer contains only the prepared local successor.
+    scenario.nativeQueue = [itemFor('3')];
+    scenario.nativeIndex = 0;
+    h.coordinator.onActiveTrackChanged(itemFor('3'));
+
+    expect(h.active.map(entry => entry.id)).toEqual(['1', '2', '3']);
+    expect(h.active.map(entry => entry.index)).toEqual([0, 1, 2]);
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['local-seed', 'external-1', 'local-next']);
+  });
+
+  it('advances external → external without dropping either occurrence', () => {
+    const first = occurrence('1', 'externalStream', 'external-1');
+    const second = occurrence('2', 'externalStream', 'external-2');
+    const scenario = {
+      queue: [first, second],
+      current: first,
+      nativeQueue: [itemFor('1'), itemFor('2')],
+      nativeIndex: 0,
+    };
+    const h = harness(scenario);
+
+    h.coordinator.onActiveTrackChanged(itemFor('1'));
+    scenario.nativeIndex = 1;
+    h.coordinator.onActiveTrackChanged(itemFor('2'));
+
+    expect(h.active).toEqual([{ index: 0, id: '1' }, { index: 1, id: '2' }]);
+    expect(h.queue.map(entry => entry.reference?.occurrenceId)).toEqual(['external-1', 'external-2']);
+  });
+
+  it('honours a genuine native removal of an unreferenced queue row', () => {
+    const referenced = occurrence('1', 'externalStream', 'external-current');
+    const removed = resource('2');
+    const h = harness({
+      queue: [referenced, removed],
+      current: referenced,
+      nativeQueue: [itemFor('1')],
+      nativeIndex: 0,
+    });
+
+    h.coordinator.onActiveTrackChanged(itemFor('1'));
+
+    expect(h.queue.map(entry => entry.song.nativeId)).toEqual(['1']);
+    expect(h.active).toEqual([{ index: 0, id: '1' }]);
   });
 });
 

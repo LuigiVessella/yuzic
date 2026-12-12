@@ -59,7 +59,7 @@ describe('the theme', () => {
     expect(selectActiveTheme(root(state))).toBe(selectActiveTheme(root({ ...state })))
   })
 
-  it('takes every setter as an edit of the one theme', () => {
+  it('takes every setter as an edit of the active theme profile', () => {
     let state = reducer(fresh(), setThemeColor('#123456'))
     state = reducer(state, setRadiusPreset('sharp'))
     state = reducer(state, setCoverAccentEnabled(false))

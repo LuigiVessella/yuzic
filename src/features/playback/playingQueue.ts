@@ -248,21 +248,65 @@ export function segmentsFromContexts(
  * agree, and getting it wrong looks like the wrong song playing after a
  * remove rather than like an error.
  */
+export function projectPlayerQueue(
+  items: MediaItem[],
+  inMemory: PlayableResource[]
+): {
+  resources: PlayableResource[]
+  /** Native queue position → position in `resources`. */
+  resourceIndices: (number | undefined)[]
+  preservedLogicalQueue: boolean
+} {
+  // Match one in-memory occurrence to each native item. A Map<id, resource>
+  // aliases every duplicate to the first occurrence and loses its reference.
+  const occurrences = new Map<string, number[]>();
+  inMemory.forEach((resource, index) => {
+    const indices = occurrences.get(resource.song.localId) ?? [];
+    indices.push(index);
+    occurrences.set(resource.song.localId, indices);
+  });
+  const consumed = new Map<string, number>();
+  const matchedIndices = items.map(item => {
+    const id = getMediaItemId(item);
+    const ordinal = consumed.get(id) ?? 0;
+    consumed.set(id, ordinal + 1);
+    return occurrences.get(id)?.[ordinal];
+  });
+
+  // With logical occurrence references the native queue is only the prepared
+  // projection. An ordered, strict subset is not a deletion when every omitted
+  // row carries one of those references. Unknown or reordered native items
+  // still replace the projection: those are how a car or another native client
+  // introduces a different queue. Empty snapshots are transient at the callers.
+  const preparedIndices = new Set(matchedIndices.filter((index): index is number => index !== undefined));
+  const omitted = inMemory.filter((_, index) => !preparedIndices.has(index));
+  const preservedLogicalQueue = items.length > 0 && items.length < inMemory.length
+    && omitted.length > 0 && omitted.every(resource => resource.reference)
+    && matchedIndices.every((index, at) => index !== undefined
+      && (at === 0 || index > (matchedIndices[at - 1] ?? -1)));
+  if (preservedLogicalQueue) {
+    return { resources: inMemory, resourceIndices: matchedIndices, preservedLogicalQueue };
+  }
+
+  const resources: PlayableResource[] = [];
+  const resourceIndices = items.map((item, nativeIndex) => {
+    const matched = matchedIndices[nativeIndex];
+    const id = getMediaItemId(item);
+    // A song offered to the car is known in full even when the app never
+    // queued it; the player's own item is the last resort.
+    const resource = (matched === undefined ? undefined : inMemory[matched])
+      ?? knownResource(id) ?? resourceFromMediaItem(item);
+    if (!resource) return undefined;
+    const resourceIndex = resources.length;
+    resources.push(resource);
+    return resourceIndex;
+  });
+  return { resources, resourceIndices, preservedLogicalQueue };
+}
+
 export function resourcesFromPlayerQueue(
   items: MediaItem[],
   inMemory: PlayableResource[]
 ): PlayableResource[] {
-  const byId = new Map<string, PlayableResource>();
-  for (const resource of inMemory) {
-    if (!byId.has(resource.song.localId)) byId.set(resource.song.localId, resource);
-  }
-
-  return items
-    .map(item => {
-      const id = getMediaItemId(item);
-      // A song offered to the car is known in full even when the app never
-      // queued it; the player's own item is the last resort.
-      return byId.get(id) ?? knownResource(id) ?? resourceFromMediaItem(item);
-    })
-    .filter((resource): resource is PlayableResource => Boolean(resource));
+  return projectPlayerQueue(items, inMemory).resources;
 }

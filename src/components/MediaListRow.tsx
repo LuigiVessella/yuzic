@@ -78,7 +78,7 @@ export default function MediaListRow({
    * An explicit label replaces everything the row draws rather than adding to
    * it, so naming the row after its title alone dropped the artist from every
    * track and every search result. The separator is a translated string: a
-   * comma is not the list separator in all four locales the app ships.
+   * comma is not the list separator in all five locales the app ships.
    */
   const subtitleLabel = [subtitle, annotation].filter(Boolean).join(' · ');
   const accessibleName = !onPress

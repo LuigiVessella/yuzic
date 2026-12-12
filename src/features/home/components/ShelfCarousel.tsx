@@ -20,7 +20,7 @@ import { getSectionItemWidth, sectionStyles } from './sectionStyles'
  * Six shelves had written this out each — the width memo, the skeleton, the
  * error branch, the empty branch, the `FlashList` and a local copy of
  * `sectionStyles` — and they had drifted in the ways copies do. Four spelled
- * their error and empty text in English, in an app that ships four languages,
+ * their error and empty text in English, in an app that ships five languages,
  * while `SectionEmptyState` sat unused beside them. Two had no error branch at
  * all, so a failed request removed the shelf as though the library were simply
  * thin. One showed "nothing here yet" while its data was still loading.

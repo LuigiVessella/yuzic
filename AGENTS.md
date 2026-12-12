@@ -210,12 +210,14 @@ because both halves of each pair look reasonable in isolation.
 - **Appearance settings**: the scales a user can move — corner radius
   (`useRadius`) and list density (`useListDensity`) — are read through a hook,
   never imported statically, or the surface silently opts out of the setting
-  and the preset reads as half-applied. Those hooks, `useTheme` and cover
-  tinting all read one object, the theme (`features/theme/theme.ts`, read
+  and the profile reads as half-applied. Those hooks, `useTheme` and cover
+  tinting all read the active theme object (`features/theme/theme.ts`, read
   through `useActiveTheme`): palettes for both schemes, accent, shape, surface
-  and component choices. There is one theme, stored in `settingsAppearance`
-  and edited in place by every appearance setting; there are no presets to
-  pick between. Its colours come from three picks per scheme through
+  and component choices. `settingsAppearance` stores multiple profiles and
+  their active id, not one shared theme edited in place. The bundled default
+  profile is a stable reference: the first edit made while it is selected
+  forks a custom profile and activates it (`editActiveTheme`). Its colours come
+  from three picks per scheme through
   `derivePalette` (`features/theme/presets.ts`, the only file allowed to spell
   a theme colour out), which also pushes text until it reads. Home can be
   drawn over a photo or the playing cover (`features/theme/ScreenBackground`):
@@ -359,8 +361,9 @@ because both halves of each pair look reasonable in isolation.
   circle-and-pill pair. A screen without artwork uses
   `features/library/CollectionActions` — two square-shouldered halves of the
   content width, which have to carry the top of the screen on their own.
-- **Translations**: every key added to `locales/en.json` is added to all four
-  locales in the same change; `locales/locales.test.ts` fails otherwise. A
+- **Translations**: every key added to `locales/en.json` is added to all five
+  locales (`en`, `fr`, `it`, `ja`, `zh`) in the same change;
+  `locales/locales.test.ts` fails otherwise. A
   missing key falls back to English mid-sentence, so it reads as a bug rather
   than as an untranslated string. The same test checks the other direction —
   every literal key the code passes to `t()` exists in `en.json` — because a

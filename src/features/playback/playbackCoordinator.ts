@@ -6,7 +6,7 @@ import { sameQueue } from '@/features/playback/playableResource';
 import { isAutoplaySeed } from '@/domain/playback/ContentKind';
 import { shouldFillQueue } from './autoplayFill';
 import { finishListen, latchListen, resetListen } from './listenMeter';
-import { resourceFromMediaItem, resourcesFromPlayerQueue } from './playingQueue';
+import { projectPlayerQueue, resourceFromMediaItem } from './playingQueue';
 import { knownResource } from './knownResources';
 
 /**
@@ -86,15 +86,27 @@ export function createPlaybackCoordinator(
    */
   const locate = (
     item: MediaItem,
-    mediaId: string
+    mediaId: string,
+    projection: ReturnType<typeof projectPlayerQueue>
   ): { index: number; resource: PlayableResource; queued: boolean } | null => {
     const nativeIndex = deps.backend().getActiveMediaItemIndex();
-    const index = typeof nativeIndex === 'number' && nativeIndex >= 0
+    const projectedIndex = typeof nativeIndex === 'number' && nativeIndex >= 0
+      ? projection.resourceIndices[nativeIndex]
+      : undefined;
+    const index = projectedIndex ?? (typeof nativeIndex === 'number' && nativeIndex >= 0
       ? nativeIndex
-      : deps.queue().findIndex(entry => entry.song.localId === mediaId);
+      : deps.queue().findIndex(entry => entry.song.localId === mediaId));
 
     const queued = index >= 0 ? deps.queue()[index] : undefined;
-    if (queued) return { index, resource: queued, queued: true };
+    if (queued?.song.localId === mediaId) return { index, resource: queued, queued: true };
+
+    // A track event can be newer than the queue/index snapshot React observed.
+    // Never let that stale index rename the event as whichever song happens to
+    // occupy the slot. The reported id still locates its logical occurrence.
+    const reportedIndex = deps.queue().findIndex(entry => entry.song.localId === mediaId);
+    if (reportedIndex >= 0) {
+      return { index: reportedIndex, resource: deps.queue()[reportedIndex], queued: true };
+    }
 
     // The queue does not hold this track. A song offered to the car is known
     // in full; otherwise rebuild it from what the player echoed — the media id
@@ -149,15 +161,17 @@ export function createPlaybackCoordinator(
         deps.markNewListen();
       }
 
-      // The engine owns membership and order; this is the app catching up to
-      // whatever it did — including the edits the app never made.
-      const reconciled = resourcesFromPlayerQueue(deps.backend().getQueue(), deps.queue());
+      // Reconcile the prepared native projection without mistaking a reduced
+      // snapshot for the whole logical queue. Native order and newly introduced
+      // items still win; occurrence references own the unresolved/successor state.
+      const projection = projectPlayerQueue(deps.backend().getQueue(), deps.queue());
+      const reconciled = projection.resources;
       if (reconciled.length && !sameQueue(deps.queue(), reconciled)) {
         deps.setQueue(reconciled);
         deps.bumpQueue();
       }
 
-      const located = locate(item, mediaId);
+      const located = locate(item, mediaId, projection);
       if (!located) return;
       const { resource } = located;
       let index = located.index;

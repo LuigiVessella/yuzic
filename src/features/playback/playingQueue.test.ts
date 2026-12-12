@@ -265,6 +265,16 @@ describe('resourcesFromPlayerQueue', () => {
     expect(next[0]).toBe(fresh);
   });
 
+  it('keeps duplicate song ids as distinct queue occurrences', () => {
+    const first = resourceFor('1', 'https://server.test/stream/first-occurrence');
+    const second = resourceFor('1', 'https://server.test/stream/second-occurrence');
+
+    const next = resourcesFromPlayerQueue([playerItem('1'), playerItem('1')], [first, second]);
+
+    expect(next[0]).toBe(first);
+    expect(next[1]).toBe(second);
+  });
+
   it('rebuilds from the player item when nothing else knows the track', () => {
     // Reachable after a restore into a fresh JavaScript context: the player
     // still holds the queue and the app holds nothing, and the media id is

@@ -42,7 +42,7 @@ index 697519f..82a5858 100644
  target_include_directories(yuzic_alac_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
    "${FFMPEG_INCLUDE}" "${FFMPEG_BUILD}")
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
-index e4ceaa1..e75ca5b 100644
+index e4ceaa1..918266f 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/AudioGraph.kt
 @@ -22,6 +22,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -119,7 +119,7 @@ index e4ceaa1..e75ca5b 100644
    }
  
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
-index eb6e6ef..a2f5ca7 100644
+index eb6e6ef..96850a4 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/BrowseTreeStore.kt
 @@ -152,18 +152,29 @@ internal class ResumptionStore(private val sealed: SealedFile) {
@@ -190,7 +190,7 @@ index eb6e6ef..a2f5ca7 100644
  
    private fun JSONObject.optStringOrNull(key: String): String? =
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
-index 20e4557..99b5dbc 100644
+index 20e4557..9a5f68d 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/EngineCore.kt
 @@ -3,6 +3,7 @@ package dev.yuzic.engine
@@ -360,15 +360,16 @@ index 20e4557..99b5dbc 100644
      player.prepare()
      requestProtectedArtwork(track, player)
      // The active track changed, so its replay gain did too. Set before anything
-@@ -641,6 +698,7 @@ internal class EngineCore {
+@@ -641,18 +698,20 @@ internal class EngineCore {
      main.postDelayed({
        if (token != transitionToken) return@postDelayed
        graph.swapVoices()
 +      occurrence += 1
        queue.set(queue.tracks, nextIndex)
++      commandsMayHaveChanged()
        requestProtectedArtwork(next, incoming.player)
        incomingTrack = null
-@@ -648,11 +706,11 @@ internal class EngineCore {
+       transitioning = false
        // The incoming track has been audible since the fade began, half a fade
        // ago, so it starts with that much already listened rather than at zero.
        listenedAccumulatedMillis = halfMillis
@@ -382,13 +383,37 @@ index 20e4557..99b5dbc 100644
        )
      }, halfMillis)
  
-@@ -823,12 +881,14 @@ internal class EngineCore {
+@@ -690,13 +749,18 @@ internal class EngineCore {
+   private fun skipToPreviousTrack() = onMain {
+     val player = PlaybackService.graph?.activeVoice?.player ?: return@onMain
+     cancelTransition()
+-    if (player.currentPosition > PREVIOUS_RESTARTS_AFTER_MS || queue.activeIndex == 0) {
+-      player.seekTo(0L)
+-    } else {
+-      advanceTo(queue.activeIndex - 1, listenedSeconds())
++    when (val action = previousAction(queue, player.currentPosition)) {
++      PreviousAction.RestartCurrent -> player.seekTo(0L)
++      is PreviousAction.TrackAt -> advanceTo(action.index, listenedSeconds())
+     }
+   }
+ 
++  private fun skipToPreviousMediaItemTrack() = onMain {
++    val index = previousMediaItemIndex(queue) ?: return@onMain
++    cancelTransition()
++    advanceTo(index, listenedSeconds())
++  }
++
+   /** Abandon a fade in progress and put both voices back where they were. */
+   private fun cancelTransition() = onMain {
+     if (!transitioning) return@onMain
+@@ -823,12 +887,15 @@ internal class EngineCore {
    /** Make `index` the active track and start it, reporting what came before. */
    private fun advanceTo(index: Int, previousListenedSec: Double?) {
      val track = queue.tracks.getOrNull(index) ?: return
 +    if (index == queue.activeIndex && track.ephemeral) return
 +    finishEphemeral()
      queue.set(queue.tracks, index)
++    commandsMayHaveChanged()
      resetListened()
      loadActiveTrack()
      sendEvent(
@@ -398,7 +423,7 @@ index 20e4557..99b5dbc 100644
      )
    }
  
-@@ -852,6 +912,11 @@ internal class EngineCore {
+@@ -852,6 +919,11 @@ internal class EngineCore {
     * playing. Forgetting the last state sent makes the next check a change.
     */
    fun hostAttached() = onMain {
@@ -410,7 +435,7 @@ index 20e4557..99b5dbc 100644
      lastState = null
      emitStateIfChanged()
    }
-@@ -861,7 +926,10 @@ internal class EngineCore {
+@@ -861,7 +933,10 @@ internal class EngineCore {
     * lets go of the players now; otherwise it would go on believing it was
     * observing, and never attach to the next service's graph.
     */
@@ -422,7 +447,7 @@ index 20e4557..99b5dbc 100644
  
    /**
     * The host went away. Its events stop and its pending artwork is dropped;
-@@ -870,7 +938,7 @@ internal class EngineCore {
+@@ -870,7 +945,7 @@ internal class EngineCore {
    fun detachHost() {
      onMain {
        artworkRequestToken += 1
@@ -431,7 +456,15 @@ index 20e4557..99b5dbc 100644
      }
      sleepTimer.cancel()
      TrackHeaders.clear()
-@@ -944,7 +1012,12 @@ internal class EngineCore {
+@@ -922,6 +997,7 @@ internal class EngineCore {
+           "id" to active.id,
+           // Nothing preceded it, so there is nothing listened to report.
+           "previousListenedSec" to null,
++          "occurrence" to occurrence,
+         ),
+       )
+     }
+@@ -944,14 +1020,19 @@ internal class EngineCore {
      queue.set(tracks, startIndex)
      tracks.forEach { TrackHeaders.register(it.uri, it.headers) }
      cancelTransition()
@@ -445,7 +478,15 @@ index 20e4557..99b5dbc 100644
      loadActiveTrack(positionMs = positionMs.coerceAtLeast(0L), play = false)
      commandsMayHaveChanged()
      sendEvent("onQueueChange", emptyMap<String, Any?>())
-@@ -1003,6 +1076,7 @@ internal class EngineCore {
+     queue.activeTrack?.let { active ->
+       sendEvent(
+         "onTrackChange",
+-        mapOf("index" to queue.activeIndex, "id" to active.id, "previousListenedSec" to null),
++        mapOf("index" to queue.activeIndex, "id" to active.id, "previousListenedSec" to null, "occurrence" to occurrence),
+       )
+     }
+   }
+@@ -1003,6 +1084,7 @@ internal class EngineCore {
      cancelTransition()
      onMain {
        artworkRequestToken += 1
@@ -453,7 +494,7 @@ index 20e4557..99b5dbc 100644
        player.clearMediaItems()
      }
      TrackHeaders.clear()
-@@ -1017,20 +1091,18 @@ internal class EngineCore {
+@@ -1017,20 +1099,18 @@ internal class EngineCore {
      // Media3 owns the timeline, so repeat is its decision to make rather than
      // something this module arranges by hand. The queue keeps its own copy
      // because `nextTrack` — and therefore the crossfade — has to agree.
@@ -481,8 +522,98 @@ index 20e4557..99b5dbc 100644
    /*
     `play()` on ExoPlayer only sets `playWhenReady`. A player in `STATE_IDLE`
     — where a fatal `PlaybackException` leaves it, and where `stop()` puts it
+@@ -1063,6 +1143,9 @@ internal class EngineCore {
+   // the device.
+   fun skipToPrevious() = skipToPreviousTrack()
+ 
++  /** Media3's strict previous-item command, distinct from Previous' restart rule. */
++  fun skipToPreviousMediaItem() = skipToPreviousMediaItemTrack()
++
+   fun skipToIndex(index: Int) = onMain {
+     if (index in queue.tracks.indices) {
+       cancelTransition()
+diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/MediaSessionTransport.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/MediaSessionTransport.kt
+new file mode 100644
+index 0000000..45ce0ea
+--- /dev/null
++++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/MediaSessionTransport.kt
+@@ -0,0 +1,74 @@
++package dev.yuzic.engine
++
++import androidx.media3.common.Player
++import androidx.media3.common.util.UnstableApi
++
++/**
++ * What lock-screen, notification and car controls can do at this native queue
++ * occurrence. Pending Bridge candidates deliberately do not appear here: they
++ * exist only in JavaScript until a real audio resource has been appended.
++ */
++internal data class MediaSessionTransportAvailability(
++  val next: Boolean,
++  val nextMediaItem: Boolean,
++  val previous: Boolean,
++  val previousMediaItem: Boolean,
++)
++
++internal fun mediaSessionTransportAvailability(queue: PlaybackQueue): MediaSessionTransportAvailability {
++  // A pressed Next is not natural exhaustion. In particular, repeat-one must
++  // not expose a button which simply reloads the current track.
++  val hasNext = queue.skipNextIndex != null
++  // Previous restarts the first occurrence; below the restart threshold it
++  // selects the preceding native occurrence. PreviousMediaItem is narrower:
++  // it always selects an actual predecessor and is unavailable at index zero.
++  val hasPrevious = queue.activeTrack != null
++  val hasPreviousMediaItem = previousMediaItemIndex(queue) != null
++  return MediaSessionTransportAvailability(hasNext, hasNext, hasPrevious, hasPreviousMediaItem)
++}
++
++private fun Player.Commands.Builder.setAvailable(
++  command: Int,
++  available: Boolean,
++): Player.Commands.Builder = if (available) add(command) else remove(command)
++
++/**
++ * Media3 command availability for the engine's logical native queue.
++ *
++ * Each ExoPlayer voice contains only the active item. The session must therefore
++ * ask the native queue, rather than the one-item timeline, what a transport
++ * button can do. Explicitly removing unavailable commands matters when the
++ * wrapped voice's previous answer is stale after an engine transition.
++ */
++@UnstableApi
++internal fun mediaSessionTransportCommands(
++  base: Player.Commands,
++  queue: PlaybackQueue,
++): Player.Commands {
++  val availability = mediaSessionTransportAvailability(queue)
++  return base.buildUpon()
++    .setAvailable(Player.COMMAND_SEEK_TO_NEXT, availability.next)
++    .setAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, availability.nextMediaItem)
++    .setAvailable(Player.COMMAND_SEEK_TO_PREVIOUS, availability.previous)
++    .setAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, availability.previousMediaItem)
++    .build()
++}
++
++internal const val PREVIOUS_RESTARTS_AFTER_MS = 3000L
++
++/** What a pressed Previous means at the current native queue occurrence. */
++internal sealed interface PreviousAction {
++  data object RestartCurrent : PreviousAction
++  data class TrackAt(val index: Int) : PreviousAction
++}
++
++/** A strict predecessor for COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, never a restart. */
++internal fun previousMediaItemIndex(queue: PlaybackQueue): Int? =
++  (queue.activeIndex - 1).takeIf { it >= 0 }
++
++internal fun previousAction(queue: PlaybackQueue, positionMs: Long): PreviousAction =
++  if (positionMs > PREVIOUS_RESTARTS_AFTER_MS || queue.activeIndex == 0) {
++    PreviousAction.RestartCurrent
++  } else {
++    PreviousAction.TrackAt(queue.activeIndex - 1)
++  }
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
-index 3fd9253..992b5ed 100644
+index 3fd9253..bd4cc3e 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackQueue.kt
 @@ -103,8 +103,8 @@ class PlaybackQueue {
@@ -519,7 +650,7 @@ index 3fd9253..992b5ed 100644
      if (userInitiated && crossfade.skipIsImmediate) return 0.0
      if (crossfade.mode == "gapless-aware" && next.followsPrevious) return 0.0
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
-index 2957ef6..8c67b8c 100644
+index 2957ef6..54d26a4 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/PlaybackService.kt
 @@ -1,5 +1,6 @@
@@ -558,8 +689,57 @@ index 2957ef6..8c67b8c 100644
      restoreBrowseTree()
      // The advance, the crossfade and the progress clock all hang off this, and
      // a car can start playback with no host to call `setup`.
+@@ -731,16 +743,16 @@ private class EnginePlayer(private val graph: AudioGraph) :
+ 
+   // Next and previous do not walk the timeline any more, because there is no
+   // timeline to walk: one track per voice. They ask the engine, which is where
+-  // the queue actually is. Both spellings are overridden because Media3 picks
+-  // between them by which commands the session advertises, and a controller
+-  // that chose the other one would silently do nothing.
++  // the queue actually is. All spellings are overridden because Media3 picks
++  // between them by which commands the session advertises. Previous keeps its
++  // restart rule; PreviousMediaItem always selects a strict predecessor.
+   override fun seekToNext() = askEngineToSkipNext()
+ 
+   override fun seekToNextMediaItem() = askEngineToSkipNext()
+ 
+   override fun seekToPrevious() = askEngineToSkipPrevious()
+ 
+-  override fun seekToPreviousMediaItem() = askEngineToSkipPrevious()
++  override fun seekToPreviousMediaItem() = askEngineToSkipPreviousMediaItem()
+ 
+   private fun askEngineToSkipNext() {
+     PlaybackService.core.skipToNext()
+@@ -750,6 +762,10 @@ private class EnginePlayer(private val graph: AudioGraph) :
+     PlaybackService.core.skipToPrevious()
+   }
+ 
++  private fun askEngineToSkipPreviousMediaItem() {
++    PlaybackService.core.skipToPreviousMediaItem()
++  }
++
+   // A car's selection, after `onSetMediaItems` resolved it. The engine owns the
+   // queue and each voice holds one track, so the list is handed to the engine
+   // rather than to a voice: set on the voice, it would play the first track
+@@ -800,15 +816,7 @@ private class EnginePlayer(private val graph: AudioGraph) :
+    * end of a queue that does not wrap.
+    */
+   override fun getAvailableCommands(): Player.Commands =
+-    active.availableCommands.buildUpon()
+-      .addIf(Player.COMMAND_SEEK_TO_NEXT, PlaybackService.queue.nextIndex != null)
+-      .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, PlaybackService.queue.nextIndex != null)
+-      // Previous is always offered: below the restart threshold it goes back a
+-      // track, above it it restarts this one, so it does something useful even
+-      // on the first track of a queue.
+-      .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, true)
+-      .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, PlaybackService.queue.activeIndex > 0)
+-      .build()
++    mediaSessionTransportCommands(active.availableCommands, PlaybackService.queue)
+ 
+   /**
+    * The listeners this player has been given, kept as well as forwarded.
 diff --git a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
-index 713ca89..c704df9 100644
+index 713ca89..0a7ffbe 100644
 --- a/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
 +++ b/node_modules/yuzic-engine/android/src/main/java/dev/yuzic/engine/YuzicEngineModule.kt
 @@ -391,6 +391,7 @@ class TrackRecord : Record {
@@ -595,7 +775,7 @@ index 713ca89..c704df9 100644
      MediaMetadata.Builder()
        .setTitle(title)
 diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
-index 1f5f40a..823aba5 100644
+index 1f5f40a..7134f64 100644
 --- a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
 +++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/BrowseTreeCodecTest.kt
 @@ -123,6 +123,29 @@ class BrowseTreeCodecTest {
@@ -630,7 +810,7 @@ index 1f5f40a..823aba5 100644
      assertNull(ResumptionCodec.decode("""{"v":1,"index":0,"positionMs":0,"tracks":[]}"""))
 diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
 new file mode 100644
-index 0000000..482b2c2
+index 0000000..39cfa01
 --- /dev/null
 +++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/EphemeralPlaybackQueueTest.kt
 @@ -0,0 +1,23 @@
@@ -655,6 +835,115 @@ index 0000000..482b2c2
 +    assertEquals(0.0, queue.transitionDuration(false), 0.0)
 +    queue.set(listOf(temporary, second), 0)
 +    assertEquals(0.0, queue.transitionDuration(false), 0.0)
++  }
++}
+diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/MediaSessionTransportTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/MediaSessionTransportTest.kt
+new file mode 100644
+index 0000000..9d9cf86
+--- /dev/null
++++ b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/MediaSessionTransportTest.kt
+@@ -0,0 +1,103 @@
++package dev.yuzic.engine
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++class MediaSessionTransportTest {
++  private fun track(id: String, ephemeral: Boolean = false) = TrackRecord().apply {
++    this.id = id
++    this.uri = "https://audio.example/$id"
++    this.title = id
++    this.ephemeral = ephemeral
++  }
++
++  @Test
++  fun aReadyExternalSuccessorEnablesNextButAPendingBridgeCandidateDoesNot() {
++    val current = track("external-current", ephemeral = true)
++    val ready = track("external-ready", ephemeral = true)
++    val queue = PlaybackQueue().apply { set(listOf(current), 0) }
++
++    // Pending candidates exist only in JavaScript and are deliberately absent
++    // from this native queue. MediaSession must not promise a dead Next button.
++    val pending = mediaSessionTransportAvailability(queue)
++    assertFalse(pending.next)
++    assertFalse(pending.nextMediaItem)
++
++    queue.append(listOf(ready))
++    val prepared = mediaSessionTransportAvailability(queue)
++    assertTrue(prepared.next)
++    assertTrue(prepared.nextMediaItem)
++  }
++
++  @Test
++  fun nextAvailabilityUsesThePressedSkipTargetNotTheAutomaticRepeatTarget() {
++    val queue = PlaybackQueue().apply {
++      set(listOf(track("only")), 0)
++      repeatMode = "one"
++    }
++
++    // Natural ending repeats this durable track, but a pressed Next has nowhere
++    // to go. Advertising queue.nextIndex here creates an enabled no-op button.
++    assertEquals(null, queue.skipNextIndex)
++    val available = mediaSessionTransportAvailability(queue)
++    assertFalse(available.next)
++    assertFalse(available.nextMediaItem)
++  }
++
++  @Test
++  fun previousCanRestartTheFirstExternalOccurrenceWithoutPromisingAPreviousItem() {
++    val queue = PlaybackQueue().apply {
++      set(listOf(track("external-current", ephemeral = true)), 0)
++    }
++    val available = mediaSessionTransportAvailability(queue)
++
++    assertTrue(available.previous)
++    assertFalse(available.previousMediaItem)
++    assertEquals(PreviousAction.RestartCurrent, previousAction(queue, 1_000L))
++    assertEquals(null, previousMediaItemIndex(queue))
++  }
++
++  @Test
++  fun anEmptyNativeQueueDoesNotInheritStaleTransportCommands() {
++    val available = mediaSessionTransportAvailability(PlaybackQueue())
++
++    assertFalse(available.next)
++    assertFalse(available.nextMediaItem)
++    assertFalse(available.previous)
++    assertFalse(available.previousMediaItem)
++  }
++
++  @Test
++  fun previousTargetsTheQueueOccurrenceRatherThanTheFirstMatchingSongId() {
++    val first = track("same-song").apply { uri = "https://audio.example/first-occurrence" }
++    val second = track("same-song").apply { uri = "https://audio.example/second-occurrence" }
++    val queue = PlaybackQueue().apply { set(listOf(first, second), 1) }
++
++    assertEquals(PreviousAction.TrackAt(0), previousAction(queue, 1_000L))
++    assertEquals(PreviousAction.RestartCurrent, previousAction(queue, 3_001L))
++    assertEquals(0, previousMediaItemIndex(queue))
++
++    queue.set(queue.tracks, 0)
++    assertEquals(PreviousAction.RestartCurrent, previousAction(queue, 1_000L))
++  }
++
++  @Test
++  fun availabilityFollowsTheActiveOccurrenceAfterAnAdvance() {
++    val queue = PlaybackQueue().apply {
++      set(listOf(track("first"), track("second"), track("third")), 0)
++    }
++    assertTrue(mediaSessionTransportAvailability(queue).next)
++    assertTrue(mediaSessionTransportAvailability(queue).previous)
++    assertFalse(mediaSessionTransportAvailability(queue).previousMediaItem)
++
++    // EngineCore advances by calling queue.set with the new occurrence index.
++    queue.set(queue.tracks, 2)
++    val available = mediaSessionTransportAvailability(queue)
++    assertFalse(available.next)
++    assertFalse(available.nextMediaItem)
++    assertTrue(available.previous)
++    assertTrue(available.previousMediaItem)
 +  }
 +}
 diff --git a/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/PlayerRepeatModeTest.kt b/node_modules/yuzic-engine/android/src/test/java/dev/yuzic/engine/PlayerRepeatModeTest.kt
@@ -691,7 +980,7 @@ index 0000000..9d29f05
 +  }
 +}
 diff --git a/node_modules/yuzic-engine/ios/Core/DiskCache.swift b/node_modules/yuzic-engine/ios/Core/DiskCache.swift
-index b68759f..66ce2e5 100644
+index b68759f..69cd023 100644
 --- a/node_modules/yuzic-engine/ios/Core/DiskCache.swift
 +++ b/node_modules/yuzic-engine/ios/Core/DiskCache.swift
 @@ -145,6 +145,8 @@ public final class DiskCache {
@@ -704,7 +993,7 @@ index b68759f..66ce2e5 100644
  
    // MARK: - The contract src/AudioEngine.ts describes
 diff --git a/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift b/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
-index d03a2fd..b2565c6 100644
+index d03a2fd..b6bd13d 100644
 --- a/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
 +++ b/node_modules/yuzic-engine/ios/Core/HTTPTrackReaderFactory.swift
 @@ -90,6 +90,7 @@ public final class HTTPTrackReaderFactory: TrackReaderFactory {
@@ -734,7 +1023,7 @@ index d03a2fd..b2565c6 100644
      // MP4-family containers keep `moov` at the tail unless written faststart,
      // and the parser's first reads go there. Without this an ALAC or AAC track
 diff --git a/node_modules/yuzic-engine/ios/Core/Model.swift b/node_modules/yuzic-engine/ios/Core/Model.swift
-index 14da9be..1dfbc52 100644
+index 14da9be..f76c273 100644
 --- a/node_modules/yuzic-engine/ios/Core/Model.swift
 +++ b/node_modules/yuzic-engine/ios/Core/Model.swift
 @@ -36,6 +36,10 @@ public struct Track: Equatable {
@@ -767,7 +1056,7 @@ index 14da9be..1dfbc52 100644
  }
  
 diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
-index cda60ab..1bbc227 100644
+index cda60ab..0b184aa 100644
 --- a/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
 +++ b/node_modules/yuzic-engine/ios/Core/PlaybackEngine.swift
 @@ -50,7 +50,7 @@ public final class PlaybackEngine {
@@ -830,7 +1119,7 @@ index cda60ab..1bbc227 100644
          self.emit(.trackChanged(index: self.queue.activeIndex, id: next.id,
                                  previousListenedSec: listened))
 diff --git a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
-index 342b266..9f862d3 100644
+index 342b266..ff97123 100644
 --- a/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
 +++ b/node_modules/yuzic-engine/ios/Core/PlaybackQueue.swift
 @@ -106,9 +106,10 @@ public final class PlaybackQueue {
@@ -866,7 +1155,7 @@ index 342b266..9f862d3 100644
      if userInitiated && crossfade.skipIsImmediate { return 0 }
      if crossfade.mode == .gaplessAware && next.followsPrevious { return 0 }
 diff --git a/node_modules/yuzic-engine/ios/YuzicEngineModule.swift b/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
-index 967180f..ec8d85b 100644
+index 967180f..4421464 100644
 --- a/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
 +++ b/node_modules/yuzic-engine/ios/YuzicEngineModule.swift
 @@ -486,18 +486,20 @@ public final class YuzicEngineModule: Module {
@@ -923,7 +1212,7 @@ index 967180f..ec8d85b 100644
    }
  }
 diff --git a/node_modules/yuzic-engine/lib/YuzicEngine.js b/node_modules/yuzic-engine/lib/YuzicEngine.js
-index b0ed660..cb6a3d5 100644
+index b0ed660..3da397c 100644
 --- a/node_modules/yuzic-engine/lib/YuzicEngine.js
 +++ b/node_modules/yuzic-engine/lib/YuzicEngine.js
 @@ -16,17 +16,27 @@ const EVENTS = [
@@ -956,7 +1245,7 @@ index b0ed660..cb6a3d5 100644
                      positionSec: payload.positionSec,
                      durationSec: payload.durationSec,
 diff --git a/node_modules/yuzic-engine/lib/types.d.ts b/node_modules/yuzic-engine/lib/types.d.ts
-index 928e84a..58cde12 100644
+index 928e84a..80d94e1 100644
 --- a/node_modules/yuzic-engine/lib/types.d.ts
 +++ b/node_modules/yuzic-engine/lib/types.d.ts
 @@ -67,6 +67,7 @@ export interface Track {
@@ -999,7 +1288,7 @@ index 928e84a..58cde12 100644
      type: 'queueChange';
  } | {
 diff --git a/node_modules/yuzic-engine/src/YuzicEngine.ts b/node_modules/yuzic-engine/src/YuzicEngine.ts
-index 50a62f8..f7eb1f6 100644
+index 50a62f8..01d6307 100644
 --- a/node_modules/yuzic-engine/src/YuzicEngine.ts
 +++ b/node_modules/yuzic-engine/src/YuzicEngine.ts
 @@ -45,17 +45,27 @@ const EVENTS = [
@@ -1032,7 +1321,7 @@ index 50a62f8..f7eb1f6 100644
            positionSec: payload.positionSec,
            durationSec: payload.durationSec,
 diff --git a/node_modules/yuzic-engine/src/types.ts b/node_modules/yuzic-engine/src/types.ts
-index 7cc9050..bc87e69 100644
+index 7cc9050..db5327b 100644
 --- a/node_modules/yuzic-engine/src/types.ts
 +++ b/node_modules/yuzic-engine/src/types.ts
 @@ -69,6 +69,8 @@ export interface Track {
