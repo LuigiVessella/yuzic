@@ -163,8 +163,8 @@ anche sul runner locale corrente.
 | Engine JVM completo | PASS 10 suite / 55 test |
 | Jest completo | **PASS — 466 suite / 4.098 test** — `build/p1p2p3/jest-full.txt` |
 | Patch `patch-package --error-on-fail` + reverse-apply | **PASS su entrambe** — `build/p1p2p3/patch-apply.txt` |
-| APK Test `P1P2P3-test-r1` | NON AVVIATA |
-| Samsung / lock screen / notifica | PENDING — nessun dispositivo collegato all'ultima verifica |
+| APK Test `P1P2P3-test-r1` | **PASS build e verifica artefatto** — `BUILD SUCCESSFUL in 4m 44s`, 920 task (64 executed, 856 up-to-date) |
+| Samsung / lock screen / notifica | PENDING — nessun dispositivo collegato; APK non installata |
 | Android Auto DHU | PENDING |
 | Force-stop, lease scaduto e reporting su device | PENDING |
 
@@ -173,12 +173,35 @@ one second after...` relativo a handle asincroni; nessun test risulta fallito e
 l'avviso non viene trasformato in un device gate né attribuito senza prove ai
 nuovi casi, che sono puri.
 
-La tabella sarà completata soltanto con gli esiti effettivi. Nessun PASS device
-viene dedotto dalle fixture o dalla build.
+Nessun PASS device viene dedotto dalle fixture o dalla build.
+
+### Artefatto
+
+- File: `build/p1p2p3-apk/Yuzic-Test-2.19.1-lv.1-fase-P1P2P3-test-r1-arm64.apk`.
+- Dimensione: **47.994.174 byte**, ARM64.
+- SHA-256: **`9814c0f207a6d63d0af55c46551ce9efe56bc6b4590ebf310e770022d8b1d5c2`**.
+- Sorgente: commit `80f66d6f4a56a630187c420e15dcb60f1723f093`, `dirty:false`.
+- Package `com.arinora.rawarr.test`, versione visibile `2.19.1-lv.1-test`, code 59,
+  firmatario `fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c`.
+- `aapt dump badging` e `apksigner verify --print-certs` confermano identità e
+  certificato dopo la copia dell'APK. Manifest: `build/p1p2p3-apk/...json`;
+  verifica aggregata: `build/p1p2p3/apk-verification.json`.
+- File non tracciati preesistenti parcheggiati soltanto per ottenere il manifest
+  pulito e poi ripristinati. `app.json`, Gradle, Manifest, stringhe, package e
+  lockfile non presentano modifiche residue. Dipendenze dev reinstallate.
+- Dopo il ripristino: patch-package e reverse-check nuovamente PASS su entrambe;
+  regressione P1 nuovamente **2 suite / 60 test PASS**.
+- `build/current-test-apk.json` punta alla nuova APK con `installed:false` e
+  conserva W1 come precedente installazione nota. `adb devices -l` non elencava
+  dispositivi: nessuna installazione, dato utente o certificazione runtime.
 
 ## Commit e gate finali
 
-Da registrare dopo la validazione. Rimangono obbligatori sul binario specifico:
+Sorgenti dell'incremento: **`80f66d6f` — `Stabilize native playback queues and
+media controls`**. Le evidenze dell'APK e della delivery vengono registrate in un
+commit documentale separato, senza cambiare il contenuto del binario.
+
+Rimangono obbligatori sul binario specifico:
 
 1. Next/Previous da lock screen e pannello notifica con coda locale → esterna →
    locale ed esterna → esterna, sia con successore pronto sia pending.
