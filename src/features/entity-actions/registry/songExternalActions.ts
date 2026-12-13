@@ -15,6 +15,8 @@ export interface SongExternalActionContext extends BaseActionContext {
   isWanted: boolean;
   /** The library already holds this recording — see `features/library/localFirst`. */
   isInLibrary: boolean;
+  /** Whether this external song is a Preferito, saved locally for the active server. */
+  isFavoriteExternal: boolean;
   canDownload: boolean;
   canDownloadTrack: boolean;
   /** The bridge in front of this listener acquires on its own, which is a
@@ -23,6 +25,7 @@ export interface SongExternalActionContext extends BaseActionContext {
   handlers: {
     play: () => void;
     preview: () => void;
+    toggleFavoriteExternal: () => void;
     toggleWant: () => void;
     openAlbumGet: () => void;
     openTrackGet: () => void;
@@ -37,6 +40,17 @@ const chevron = (color: string) => React.createElement(ChevronRight, {
 });
 
 export const songExternalActions: ActionDef<Ctx>[] = [
+  {
+    id: 'favorite',
+    label: ctx => ctx.t(ctx.isFavoriteExternal ? 'songOptions.actions.unfavorite' : 'songOptions.actions.favorite'),
+    icon: ctx => React.createElement(Heart, {
+      size: iconSize.loader,
+      color: ctx.isFavoriteExternal ? statusColor.favorite : ctx.colors.secondary,
+      fill: ctx.isFavoriteExternal ? statusColor.favorite : 'none',
+    }),
+    visible: () => true,
+    invoke: ctx => ctx.handlers.toggleFavoriteExternal(),
+  },
   {
     id: 'play',
     label: ctx => ctx.t('songOptions.actions.play'),

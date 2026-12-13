@@ -27,11 +27,14 @@ export interface ArtistExternalActionContext extends BaseActionContext {
   t: (key: string, opts?: Record<string, unknown>) => string;
   colors: { secondary: string };
   isWanted: boolean;
+  /** Whether this external artist is a Preferito, saved locally for the active server. */
+  isFavoriteExternal: boolean;
   /** The library already holds this artist — see `features/library/localFirst`. */
   isInLibrary: boolean;
   /** i18n key naming the source this artist has a public page on, or null. */
   webSourceNameKey: string | null;
   handlers: {
+    toggleFavoriteExternal: () => void;
     toggleWant: () => void;
     share: () => void;
     openInSource: () => void;
@@ -42,6 +45,17 @@ type Ctx = ArtistExternalActionContext;
 const sz = iconSize.loader;
 
 export const artistExternalActions: ActionDef<Ctx>[] = [
+  {
+    id: 'favorite',
+    label: ctx => ctx.t(ctx.isFavoriteExternal ? 'artistOptions.actions.unfavorite' : 'artistOptions.actions.favorite'),
+    icon: ctx => React.createElement(Heart, {
+      size: sz,
+      color: ctx.isFavoriteExternal ? statusColor.favorite : ctx.colors.secondary,
+      fill: ctx.isFavoriteExternal ? statusColor.favorite : 'none',
+    }),
+    visible: () => true,
+    invoke: ctx => ctx.handlers.toggleFavoriteExternal(),
+  },
   // Owning them settles Want, the same way the external album sheet's
   // "In Library" row settles Want and Get there.
   {

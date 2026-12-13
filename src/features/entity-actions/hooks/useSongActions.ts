@@ -24,7 +24,9 @@ import type { Album } from '@/domain/entities/Album';
 import { toggleFavorite } from '../shared/starActions';
 import { confirmDestructive } from '@/components/confirmDestructive';
 import { useWantToggle } from '../shared/wantActions';
+import { useFavoriteExternalToggle } from '../shared/favoriteExternalActions';
 import { useGeneratePlaylistAction } from '../shared/generatePlaylistAction';
+import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
 import { useSleepTimer } from '@/features/player/sleepTimer';
 import { useRating } from '@/features/ratings/useRatings';
 import { useRatingsAvailable } from '@/features/ratings/useRatingsAvailable';
@@ -154,6 +156,8 @@ export function useSongExternalActions(
   // here as everywhere else (features/library/localFirst).
   const { localSong } = useLocalFirst();
   const isInLibrary = localSong(song) !== null;
+  const isFavoriteExternal = useIsFavoriteReconciled(song);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(song.localId, 'track');
   const { playRecording } = usePlayingActions();
   const { toggle: playPreview } = usePreviewPlayer();
   const previewUrl = opts.previewUrl ?? (song.contentKind === 'preview' ? song.streamId : undefined);
@@ -161,7 +165,7 @@ export function useSongExternalActions(
 
   const ctx: SongExternalActionContext = {
     kind: 'song', origin: 'external', song, t, colors, close: opts.close, canPlay, canPreview: canPlay && !!previewUrl,
-    isWanted, isInLibrary, canDownload, canDownloadTrack, hubGet: hubStatus.access === 'enabled',
+    isWanted, isInLibrary, isFavoriteExternal, canDownload, canDownloadTrack, hubGet: hubStatus.access === 'enabled',
     handlers: {
       play: () => { opts.close(); void playRecording(song); },
       preview: () => {
@@ -169,6 +173,12 @@ export function useSongExternalActions(
         opts.close();
         void playPreview(song, previewUrl);
       },
+      toggleFavoriteExternal: () => toggleFavoriteExternal({
+        externalIds: song.externalIds,
+        title: song.title,
+        artist: song.artist.name || opts.albumArtist,
+        cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+      }),
       // The album's cover, not the song's own: a track want is looked up as
       // the record it is on, which is the only thing an artwork archive has a
       // picture of.

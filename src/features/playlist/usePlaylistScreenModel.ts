@@ -27,6 +27,16 @@ import { songsByTrackIds } from '@/features/library/catalogStore';
 import { useDownloadState } from '@/features/offline/DownloadContext';
 import { getPlaylist } from './playlistRepository';
 import { resolvePlaylistOrigin, type PlaylistOrigin } from './playlistOrigin';
+import { FAVORITES_ID } from '@/constants/favorites';
+import { useStarredSongs } from '@/features/library/useStarredSongs';
+import { useSelector } from 'react-redux';
+import { selectFavoritesExternalForActiveServer } from '@/state/redux/selectors/favoritesExternalSelectors';
+import { favoriteExternalToSong } from '@/features/favorites/favoriteExternalToSong';
+import { serverProvenance } from '@/domain/identity/Provenance';
+import { makeLocalId } from '@/domain/identity/LocalId';
+import i18n from '@/i18n';
+import type { Playlist } from '@/domain/entities/Playlist';
+import type { PlaylistDetail } from '@/domain/entities/Detail';
 
 export type PlaylistRouteParams = {
   id: string;
@@ -54,6 +64,8 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
   const activeServer = useSelector(selectActiveServer);
   const serverId = activeServer?.id;
   const { playlists: libraryPlaylists } = usePlaylists();
+  const { songs: starredSongs } = useStarredSongs();
+  const favoritesExternal = useSelector(selectFavoritesExternalForActiveServer);
   const store = useCatalogStore();
   const { getAllDownloadedCollections } = useDownloadState();
   const downloadedCollections = getAllDownloadedCollections();
@@ -82,7 +94,30 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
 
   const query = useOfflineFirstQuery<PlaylistDetail | null>({
     queryKey: [QueryKeys.Playlist, serverId, id],
-    queryFn: () => getPlaylist({ kind: 'server', nativeId: id }, { api: api.playlists, libraryPlaylists }),
+    queryFn: async () => {
+      // La playlist sintetica Preferiti è una proiezione mista: canzoni
+      // starred del server più Preferiti esterni salvati localmente. Non passa
+      // per l'adapter del server, che conosce solo le starred di quel server.
+      if (id === FAVORITES_ID && serverId) {
+        const allSongs = [
+          ...starredSongs,
+          ...favoritesExternal.map(favoriteExternalToSong),
+        ];
+        const playlist: Playlist = {
+          localId: makeLocalId('playlist', serverProvenance(serverId), FAVORITES_ID),
+          nativeId: FAVORITES_ID,
+          provenance: serverProvenance(serverId),
+          externalIds: {},
+          title: i18n.t('playlist.favoritesTitle'),
+          cover: { kind: 'special', name: 'heart' },
+          isOwned: true,
+          songIds: allSongs.map(song => song.localId),
+          songCount: allSongs.length,
+        };
+        return { playlist, songs: allSongs };
+      }
+      return getPlaylist({ kind: 'server', nativeId: id }, { api: api.playlists, libraryPlaylists });
+    },
     enabled: !!serverId && !!id,
     staleTime: staleTime.playlists,
     emptyValue: null,

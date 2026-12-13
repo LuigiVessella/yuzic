@@ -52,6 +52,7 @@ import { CredentialsGate } from '@/features/servers/CredentialsGate';
 import { isCatalogQuery } from '@/features/library/catalogPersistence';
 import { holdsStreamCredentials } from '@/features/song/playableResourcePersistence';
 import { useCatalogHydration } from '@/features/library/useCatalogHydration';
+import { useFavoritesMigration } from '@/features/favorites/useFavoritesMigration';
 
 
 const LIBRARY_LOAD_FAILED_TOAST_ID = 'library-load-failed';
@@ -264,6 +265,9 @@ function AppShell() {
   // One-shot: carries the play counters that predate the listening log into
   // it. See the hook for why artists and playlists cannot survive without it.
   useLegacyStatsMigration();
+  // One-shot: porta i vecchi Wants nella raccolta Preferiti unificata, senza
+  // cancellare i dati originali. Idempotente e per-server.
+  useFavoritesMigration();
   // Mounted here, not on the settings screen that owns the import UI: the
   // certificate has to be applied at startup and re-applied on every change of
   // active server, both of which happen with Settings closed. Mounted only

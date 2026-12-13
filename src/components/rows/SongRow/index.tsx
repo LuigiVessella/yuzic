@@ -24,6 +24,8 @@ import Touchable from '@/components/Touchable';
 import SongOptions from '@/components/options/SongOptions';
 import { useSheetRef } from '@/components/useSheetRef';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
+import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
+import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
 
 type SongRowSong = Song;
 
@@ -86,6 +88,8 @@ const ExternalSongRowView: React.FC<{
 
   const { playRecording } = usePlayingActions();
   const handlePress = onPress ?? (() => { void playRecording(song); });
+  const isFavoriteExternal = useIsFavoriteReconciled(song);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(song.localId, 'track');
 
   return (
     <>
@@ -101,6 +105,20 @@ const ExternalSongRowView: React.FC<{
         leading={trackNumber !== null ? <TrackIndex number={trackNumber} color={colors.subtext} /> : undefined}
         trailing={
           <View style={styles.rowRight}>
+            <Touchable
+              accessibilityRole="button"
+              accessibilityLabel={t(isFavoriteExternal ? 'a11y.rows.removeFromFavorites' : 'a11y.rows.addToFavorites', { title: song.title })}
+              onPress={() => toggleFavoriteExternal({
+                externalIds: song.externalIds,
+                title: song.title,
+                artist: song.artist.name || albumArtist,
+                cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+              })}
+              hitSlop={hitSlopFor(18)}
+              style={styles.favoriteBtn}
+            >
+              <Heart size={icons.inline} color={isFavoriteExternal ? statusColor.favorite : colors.secondary} fill={isFavoriteExternal ? statusColor.favorite : 'none'} />
+            </Touchable>
             <Touchable
               accessibilityRole="button"
               accessibilityLabel={t('a11y.common.moreOptions')}
@@ -261,6 +279,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.inlineGap,
+  },
+  favoriteBtn: {
+    padding: spacing.xs,
   },
 });
 

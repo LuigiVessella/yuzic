@@ -18,6 +18,8 @@ import PlaylistOptions from '@/components/options/PlaylistOptions';
 import { DetailScreen } from '@/components/DetailHeader';
 import { useScrollClearance } from '@/features/theme/useScrollClearance';
 import { useContentInset } from '@/features/layout/useContentInset';
+import { useSelector } from 'react-redux';
+import { selectFavoritesExternalForActiveServer } from '@/state/redux/selectors/favoritesExternalSelectors';
 
 type Props = {
   playlist: Playlist;
@@ -34,6 +36,7 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
   const { listInset, fullBleed } = useContentInset();
   const { t } = useTranslation();
   const { songs: starredSongs } = useStarredSongs();
+  const favoritesExternal = useSelector(selectFavoritesExternalForActiveServer);
   const optionsRef = useRef<BottomSheetModal>(null);
   const [editing, setEditing] = useState(false);
   const startEditing = useCallback(() => setEditing(true), []);
@@ -42,6 +45,12 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
     () => new Set(starredSongs.map(song => song.localId)),
     [starredSongs]
   );
+  const favoriteExternalIds = useMemo(
+    () => new Set(favoritesExternal.map(favorite => favorite.localId)),
+    [favoritesExternal]
+  );
+  const isFavorite = (song: Song) =>
+    starredSongIds.has(song.localId) || favoriteExternalIds.has(song.localId);
   const items = useMemo<ListItem[]>(() => {
     if (songsLoading) {
       return Array.from({ length: 8 }, (_, i) => ({ type: 'skeleton' as const, id: `sk-${i}` }));
@@ -64,7 +73,7 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
         song={item.song}
         collection={collection}
         showDownloadedDot
-        isFavorite={starredSongIds.has(item.song.localId)}
+        isFavorite={isFavorite(item.song)}
       />
     );
   }, [starredSongIds, collection]);

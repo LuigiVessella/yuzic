@@ -1799,7 +1799,9 @@
     },
     "rows": {
       "options": "{{title}}的选项",
-      "titleAndSubtitle": "{{title}}，{{subtitle}}"
+      "titleAndSubtitle": "{{title}}，{{subtitle}}",
+      "addToFavorites": "Add {{title}} to Favorites",
+      "removeFromFavorites": "Remove {{title}} from Favorites"
     },
     "searchInput": "搜索",
     "queueBackToPlayer": "返回播放器",
@@ -1814,6 +1816,8 @@
     },
     "player": {
       "favorite": "收藏",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "close": "关闭播放器",
       "songOptions": "歌曲选项",
       "addToPlaylist": "添加到播放列表",

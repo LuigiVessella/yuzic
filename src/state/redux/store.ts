@@ -24,6 +24,7 @@ import offlineMutationsReducer from './slices/offlineMutationsSlice';
 import searchHistoryReducer, { normalizeSearchHistoryEntries } from './slices/searchHistorySlice';
 import { migrateWants } from './slices/wantsGet';
 import wantsReducer from './slices/wantsSlice';
+import favoritesExternalReducer from './slices/favoritesExternalSlice';
 import ratingsReducer from './slices/ratingsSlice';
 
 // Returns undefined (→ initialState) only on version bump; otherwise passes state through.
@@ -199,6 +200,7 @@ export const _rootReducer = combineReducers({
     offlineMutations: offlineMutationsReducer,
     searchHistory: searchHistoryReducer,
     wants: wantsReducer,
+    favoritesExternal: favoritesExternalReducer,
     ratings: ratingsReducer,
 });
 
@@ -222,6 +224,10 @@ const persistedReducer = combineReducers({
     offlineMutations: persistReducer(offlineMutationsPersistConfig, offlineMutationsReducer),
     searchHistory: persistReducer(searchHistoryPersistConfig, searchHistoryReducer),
     wants: persistReducer(wantsPersistConfig, wantsReducer),
+    favoritesExternal: persistReducer(
+      { key: 'favoritesExternal', storage },
+      favoritesExternalReducer
+    ),
     ratings: persistReducer(ratingsPersistConfig, ratingsReducer),
 });
 

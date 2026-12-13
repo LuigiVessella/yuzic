@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { CheckCircle, CirclePlus, CloudDownload, Ellipsis } from 'lucide-react-native';
+import { CheckCircle, CirclePlus, CloudDownload, Ellipsis, Heart } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
+import { useSelector } from 'react-redux';
 import { notify } from '@/components/toast';
 
 import { useTheme } from '@/features/theme/useTheme';
@@ -11,9 +12,14 @@ import { usePlayingActions } from '@/features/playback/PlayingContext';
 import { useSongActionSheets } from '@/features/entity-actions/SongActionSheetContext';
 import { useAddSongToPlaylist } from '@/features/playlist/useAddSongToPlaylist';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
+import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
+import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
+import { selectIsWanted } from '@/state/redux/selectors/wantsSelectors';
+import { useHubStatus } from '@/features/external-streaming/useHubStatus';
+import { useAnyTrackDownloaderConnected } from '@/features/downloaders/registry';
 import Touchable from '@/components/Touchable';
 import { formatDuration } from '@/components/formatDuration';
-import { hitSlopFor, spacing } from '@/constants/design';
+import { hitSlopFor, spacing, statusColor } from '@/constants/design';
 import type { Song } from '@/domain/entities/Song';
 
 // ── Local song row ─────────────────────────────────────────────────────────────
@@ -95,6 +101,16 @@ export const ExternalRow: React.FC<ExternalRowProps> = ({ song: browsedSong, has
   const owned = localSong(browsedSong);
   const song = owned ?? browsedSong;
 
+  const isFavoriteExternal = useIsFavoriteReconciled(song);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(song.localId, 'track');
+  const isWanted = useSelector(selectIsWanted(song.localId));
+  const canDownload = useAnyTrackDownloaderConnected();
+  const { status: hubStatus } = useHubStatus();
+  const hubGet = hubStatus.access === 'enabled';
+  // Il cloud appare solo quando il brano non è in libreria e può essere acquisito.
+  // Un Want già salvato non nasconde il cloud: Want è intenzione, non possesso.
+  const showCloud = !owned && (canDownload || hubGet);
+
   return (
     <MediaListRow
       title={song.title}
@@ -106,26 +122,42 @@ export const ExternalRow: React.FC<ExternalRowProps> = ({ song: browsedSong, has
         <View style={styles.actions}>
           <Touchable
             accessibilityRole="button"
+            accessibilityLabel={t(isFavoriteExternal ? 'a11y.rows.removeFromFavorites' : 'a11y.rows.addToFavorites', { title: song.title })}
+            onPress={() => toggleFavoriteExternal({
+              externalIds: song.externalIds,
+              title: song.title,
+              artist: song.artist.name,
+              cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+            })}
+            hitSlop={hitSlopFor(icons.row)}
+            style={styles.actionBtn}
+          >
+            <Heart size={icons.secondary} color={isFavoriteExternal ? statusColor.favorite : colors.secondary} fill={isFavoriteExternal ? statusColor.favorite : 'none'} />
+          </Touchable>
+          {showCloud && (
+            <Touchable
+              accessibilityRole="button"
+              accessibilityLabel={t('a11y.playlist.downloadSong', { title: song.title })}
+              accessibilityState={{ disabled: !hasDownloader }}
+              onPress={() => hasDownloader && onDownload(song)}
+              disabled={!hasDownloader}
+              hitSlop={hitSlopFor(icons.row)}
+              style={styles.actionBtn}
+            >
+              <CloudDownload
+                size={icons.secondary}
+                color={hasDownloader ? colors.subtext : colors.muted}
+              />
+            </Touchable>
+          )}
+          <Touchable
+            accessibilityRole="button"
             accessibilityLabel={t('a11y.rows.options', { title: song.title })}
             onPress={() => openSongOptions(browsedSong)}
             hitSlop={hitSlopFor(icons.row)}
             style={styles.actionBtn}
           >
             <Ellipsis size={icons.secondary} color={colors.subtext} />
-          </Touchable>
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={t('a11y.playlist.downloadSong', { title: song.title })}
-            accessibilityState={{ disabled: !hasDownloader }}
-            onPress={() => hasDownloader && onDownload(song)}
-            disabled={!hasDownloader}
-            hitSlop={hitSlopFor(icons.row)}
-            style={styles.actionBtn}
-          >
-            <CloudDownload
-              size={icons.secondary}
-              color={hasDownloader ? colors.subtext : colors.muted}
-            />
           </Touchable>
         </View>
       }

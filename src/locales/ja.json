@@ -1799,7 +1799,9 @@
     },
     "rows": {
       "options": "{{title}}のオプション",
-      "titleAndSubtitle": "{{title}}、{{subtitle}}"
+      "titleAndSubtitle": "{{title}}、{{subtitle}}",
+      "addToFavorites": "Add {{title}} to Favorites",
+      "removeFromFavorites": "Remove {{title}} from Favorites"
     },
     "searchInput": "検索",
     "queueBackToPlayer": "プレーヤーに戻る",
@@ -1814,6 +1816,8 @@
     },
     "player": {
       "favorite": "お気に入り",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "close": "プレーヤーを閉じる",
       "songOptions": "曲のオプション",
       "addToPlaylist": "プレイリストに追加",

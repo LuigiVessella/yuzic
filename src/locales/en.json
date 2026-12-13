@@ -1796,7 +1796,9 @@
     },
     "rows": {
       "options": "Options for {{title}}",
-      "titleAndSubtitle": "{{title}}, {{subtitle}}"
+      "titleAndSubtitle": "{{title}}, {{subtitle}}",
+      "addToFavorites": "Add {{title}} to Favorites",
+      "removeFromFavorites": "Remove {{title}} from Favorites"
     },
     "searchInput": "Search",
     "queueBackToPlayer": "Back to the player",
@@ -1811,6 +1813,8 @@
     },
     "player": {
       "favorite": "Favorite",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "close": "Close player",
       "songOptions": "Song options",
       "addToPlaylist": "Add to playlist",

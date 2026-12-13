@@ -20,7 +20,9 @@ import { makeLocalId } from '@/domain/identity/LocalId';
 import { useLazyArtistSongs } from '@/components/options/useLazyCollectionDetails';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
 import { useWantToggle } from '../shared/wantActions';
+import { useFavoriteExternalToggle } from '../shared/favoriteExternalActions';
 import { useCollectionPlaybackActions } from '../shared/playbackActions';
+import { useIsFavoriteArtist } from '@/features/favorites/useIsFavorite';
 import { useGeneratePlaylistAction } from '../shared/generatePlaylistAction';
 import { resolveActions } from '../types';
 import { artistActions, type ArtistActionContext } from '../registry/artistActions';
@@ -124,6 +126,8 @@ export function useArtistExternalActions(artist: Artist, opts: { close: () => vo
   const { colors } = useTheme();
   const webLink = useMemo(() => artistWebLink(artist), [artist]);
   const { isWanted, toggle } = useWantToggle(artist.localId, 'artist', 'artist-page');
+  const isFavoriteExternal = useIsFavoriteArtist(artist);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(artist.localId, 'artist');
   // Nothing to want if they are already yours — the one rule answers that
   // here as everywhere else (features/library/localFirst).
   const { localArtist } = useLocalFirst();
@@ -131,9 +135,15 @@ export function useArtistExternalActions(artist: Artist, opts: { close: () => vo
 
   const ctx: ArtistExternalActionContext = {
     kind: 'artist', origin: 'external', artist, t, colors, close: opts.close,
-    isWanted, isInLibrary,
+    isWanted, isFavoriteExternal, isInLibrary,
     webSourceNameKey: webLink?.sourceNameKey ?? null,
     handlers: {
+      toggleFavoriteExternal: () => toggleFavoriteExternal({
+        externalIds: artist.externalIds,
+        title: artist.name,
+        artist: artist.name,
+        cover: artist.cover,
+      }),
       // An artist want carries the artist's name in both fields: there is no
       // separate credit to record, and `arrival`/`jobStatus` both read the
       // artist off `want.artist`.

@@ -11,7 +11,9 @@ import { useAlbums } from '@/features/album/useAlbums';
 import { useApi } from '@/providers/registry/useApi';
 import { useIsOffline } from '@/features/connectivity/useIsOffline';
 import { useTheme } from '@/features/theme/useTheme';
-import { iconSize } from '@/constants/design';
+import { iconSize, statusColor } from '@/constants/design';
+import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
+import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
 
 type PlayingBarActionConfig = {
   id: PlayingBarAction;
@@ -65,7 +67,9 @@ export function usePlayingBarAction(
         onPress: skipToNext,
       };
 
-    case 'favorite':
+    case 'favorite': {
+      const isFavorite = useIsFavoriteReconciled(currentSong);
+      const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(currentSong.localId, 'track');
       return {
         id,
         icon: <Heart size={iconSize.control} color={iconColor} fill={isFavorite ? iconColor : 'none'} />,
@@ -74,33 +78,45 @@ export function usePlayingBarAction(
         onPress: async () => {
           if (!currentSong) return;
 
-          try {
-            if (isFavorite) {
-              await unstar.mutateAsync(currentSong.nativeId);
-              notify.success(
-                t(
-                  isOffline
-                    ? 'playing.actions.removedFromFavoritesOffline'
-                    : 'playing.actions.removedFromFavorites',
-                  { title: currentSong.title }
-                )
-              );
-            } else {
-              await star.mutateAsync(currentSong.nativeId);
-              notify.success(
-                t(
-                  isOffline
-                    ? 'playing.actions.addedToFavoritesOffline'
-                    : 'playing.actions.addedToFavorites',
-                  { title: currentSong.title }
-                )
-              );
+          if (currentSong.provenance.origin === 'server') {
+            try {
+              if (isFavorite) {
+                await unstar.mutateAsync(currentSong.nativeId);
+                notify.success(
+                  t(
+                    isOffline
+                      ? 'playing.actions.removedFromFavoritesOffline'
+                      : 'playing.actions.removedFromFavorites',
+                    { title: currentSong.title }
+                  )
+                );
+              } else {
+                await star.mutateAsync(currentSong.nativeId);
+                notify.success(
+                  t(
+                    isOffline
+                      ? 'playing.actions.addedToFavoritesOffline'
+                      : 'playing.actions.addedToFavorites',
+                    { title: currentSong.title }
+                  )
+                );
+              }
+            } catch {
+              notify.error(t('playing.actions.updateFavoritesFailed'));
             }
-          } catch {
-            notify.error(t('playing.actions.updateFavoritesFailed'));
+            return;
           }
+
+          // Entità esterna: il cuore controlla i Preferiti esterni, mai avvia un download.
+          toggleFavoriteExternal({
+            externalIds: currentSong.externalIds,
+            title: currentSong.title,
+            artist: currentSong.artist.name,
+            cover: currentSong.album.cover.kind === 'none' ? currentSong.cover : currentSong.album.cover,
+          });
         },
       };
+    }
 
     case 'randomAlbum':
       return {

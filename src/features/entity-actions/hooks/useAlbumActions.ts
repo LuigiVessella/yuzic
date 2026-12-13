@@ -28,7 +28,9 @@ import { shareItem } from '@/features/shares/share';
 import { toggleFavorite } from '../shared/starActions';
 import { confirmDestructive } from '@/components/confirmDestructive';
 import { useWantToggle } from '../shared/wantActions';
+import { useFavoriteExternalToggle } from '../shared/favoriteExternalActions';
 import { useShareAction } from '../shared/shareActions';
+import { useIsFavoriteAlbum } from '@/features/favorites/useIsFavorite';
 import { useCollectionPlaybackActions } from '../shared/playbackActions';
 import { useGeneratePlaylistAction } from '../shared/generatePlaylistAction';
 import { resolveActions } from '../types';
@@ -151,15 +153,23 @@ export function useAlbumExternalActions(album: Album, opts: { close: () => void;
   // answers.
   const { status: hubStatus } = useHubStatus();
   const { isWanted, toggle } = useWantToggle(album.localId, 'album', 'album-page');
+  const isFavoriteExternal = useIsFavoriteAlbum(album);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(album.localId, 'album');
   const { navigateToArtist } = useMatchedNavigation();
   const webLink = useMemo(() => albumWebLink(album), [album]);
 
   const ctx: AlbumExternalActionContext = {
-    kind: 'album', origin: 'external', album, t, colors, close: opts.close, status, isWanted, canDownload,
+    kind: 'album', origin: 'external', album, t, colors, close: opts.close, status, isWanted, isFavoriteExternal, canDownload,
     hubGet: hubStatus.access === 'enabled',
     webSourceNameKey: webLink?.sourceNameKey ?? null,
     canGoToArtist: Boolean(album.artist.name),
     handlers: {
+      toggleFavoriteExternal: () => toggleFavoriteExternal({
+        externalIds: album.externalIds,
+        title: album.title,
+        artist: album.artist.name,
+        cover: album.cover,
+      }),
       toggleWant: () => toggle({
         externalIds: album.externalIds, title: album.title, artist: album.artist.name, cover: album.cover,
       }),

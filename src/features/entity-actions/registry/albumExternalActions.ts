@@ -14,6 +14,8 @@ export interface AlbumExternalActionContext extends BaseActionContext {
   colors: { secondary: string; muted: string; placeholder: string };
   status: ExternalAlbumStatus;
   isWanted: boolean;
+  /** Whether this external album is a Preferito, saved locally for the active server. */
+  isFavoriteExternal: boolean;
   canDownload: boolean;
   /** The bridge in front of this listener acquires on its own, so a Get has a
    *  destination even with no downloader connected (`useHubStatus`). */
@@ -23,6 +25,7 @@ export interface AlbumExternalActionContext extends BaseActionContext {
   webSourceNameKey: string | null;
   canGoToArtist: boolean;
   handlers: {
+    toggleFavoriteExternal: () => void;
     toggleWant: () => void;
     openGet: () => void;
     goToArtist: () => void;
@@ -42,6 +45,17 @@ const sz = iconSize.loader;
  * gated on `status.kind`, same as the original if/else-if/else.
  */
 export const albumExternalActions: ActionDef<Ctx>[] = [
+  {
+    id: 'favorite',
+    label: ctx => ctx.t(ctx.isFavoriteExternal ? 'albumOptions.actions.unfavorite' : 'albumOptions.actions.favorite'),
+    icon: ctx => React.createElement(Heart, {
+      size: sz,
+      color: ctx.isFavoriteExternal ? statusColor.favorite : ctx.colors.secondary,
+      fill: ctx.isFavoriteExternal ? statusColor.favorite : 'none',
+    }),
+    visible: () => true,
+    invoke: ctx => ctx.handlers.toggleFavoriteExternal(),
+  },
   {
     id: 'inLibrary',
     label: ctx => ctx.t('externalAlbum.menu.inLibrary'),
