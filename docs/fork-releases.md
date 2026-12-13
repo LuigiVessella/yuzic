@@ -2,9 +2,11 @@
 
 Gli output locali in `build/` e i pacchetti generati in `android/app/release/`
 sono esclusi da Git. Anche le impostazioni personali `.vscode/` e i
-collegamenti `.lnk` nella radice restano locali. Queste esclusioni riguardano
-nuove aggiunte; gli artefatti già presenti nei commit richiedono una
-correzione separata della storia prima del push.
+collegamenti `.lnk` nella radice restano locali. Il 13 dicembre 2026 la
+storia dei branch `develop`, `master` e `feature/6c.2b-details-visual` è
+stata ripulita da ZIP di backup e output in `android/app/release/` e
+pubblicata su `origin`. Il branch remoto `feature/studio-ui` è stato rimosso.
+I tag di release esistenti conservano la propria storia.
 
 Queste istruzioni riguardano `LuigiVessella/yuzic`. La distribuzione originale
 `yuzicapp/yuzic` mantiene il proprio flusso, descritto in
