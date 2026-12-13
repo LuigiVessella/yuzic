@@ -251,6 +251,9 @@ I vecchi workflow di distribuzione store sono limitati a `yuzicapp/yuzic`.
 Nel fork un cambio di versione su master non pubblica sugli store e non crea
 automaticamente un tag. La CI controlla anche il branch `develop` e verifica
 il tooling del fork in un repository temporaneo, senza compilare Android.
+Il controllo del percorso APK confronta il valore predefinito `build/` del
+builder con quello del confezionatore; i build Test possono scegliere
+un'altra cartella con `-OutputDirectory`.
 
 ## Istruzioni per agenti e manutenzione
 
