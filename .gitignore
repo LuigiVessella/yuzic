@@ -4,8 +4,13 @@
 *.jks
 *.keystore
 build/
+android/app/release/
+android/app/build/
+android/build/
 /*.apk
 /*.zip
+/*.lnk
+/.vscode/
 /.local/
 /releases/
 ios/Pods

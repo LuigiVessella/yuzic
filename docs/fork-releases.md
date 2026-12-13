@@ -1,5 +1,11 @@
 # Build e release del fork
 
+Gli output locali in `build/` e i pacchetti generati in `android/app/release/`
+sono esclusi da Git. Anche le impostazioni personali `.vscode/` e i
+collegamenti `.lnk` nella radice restano locali. Queste esclusioni riguardano
+nuove aggiunte; gli artefatti già presenti nei commit richiedono una
+correzione separata della storia prima del push.
+
 Queste istruzioni riguardano `LuigiVessella/yuzic`. La distribuzione originale
 `yuzicapp/yuzic` mantiene il proprio flusso, descritto in
 [upstream-release-reference.md](upstream-release-reference.md).
