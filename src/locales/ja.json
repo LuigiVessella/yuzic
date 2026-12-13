@@ -1794,6 +1794,8 @@
       "downloaded": "ダウンロード済み",
       "downloading": "ダウンロード中",
       "getArtist": "このアーティストを取得",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "want": "ウォント",
       "wanted": "ウォント済み"
     },

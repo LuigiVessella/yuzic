@@ -29,14 +29,11 @@ import { getPlaylist } from './playlistRepository';
 import { resolvePlaylistOrigin, type PlaylistOrigin } from './playlistOrigin';
 import { FAVORITES_ID } from '@/constants/favorites';
 import { useStarredSongs } from '@/features/library/useStarredSongs';
-import { useSelector } from 'react-redux';
 import { selectFavoritesExternalForActiveServer } from '@/state/redux/selectors/favoritesExternalSelectors';
 import { favoriteExternalToSong } from '@/features/favorites/favoriteExternalToSong';
 import { serverProvenance } from '@/domain/identity/Provenance';
 import { makeLocalId } from '@/domain/identity/LocalId';
 import i18n from '@/i18n';
-import type { Playlist } from '@/domain/entities/Playlist';
-import type { PlaylistDetail } from '@/domain/entities/Detail';
 
 export type PlaylistRouteParams = {
   id: string;
@@ -71,6 +68,28 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
   const downloadedCollections = getAllDownloadedCollections();
 
   const fallbackPlaylist = useMemo(() => {
+    // La playlist sintetica Preferiti è una proiezione mista: anche offline
+    // deve mostrare le canzoni starred del server (dalla cache query) e i
+    // Preferiti esterni (da MMKV).
+    if (id === FAVORITES_ID && serverId) {
+      const allSongs = [
+        ...starredSongs,
+        ...favoritesExternal.map(favoriteExternalToSong),
+      ];
+      const playlist: Playlist = {
+        localId: makeLocalId('playlist', serverProvenance(serverId), FAVORITES_ID),
+        nativeId: FAVORITES_ID,
+        provenance: serverProvenance(serverId),
+        externalIds: {},
+        title: i18n.t('playlist.favoritesTitle'),
+        cover: { kind: 'special', name: 'heart' },
+        isOwned: true,
+        songIds: allSongs.map(song => song.localId),
+        songCount: allSongs.length,
+      };
+      return { playlist, songs: allSongs };
+    }
+
     const playlist = store.playlistByNativeId.get(id);
     if (!playlist) return undefined;
     // The playlist without a server fetch of its tracks. A server playlist's
@@ -90,7 +109,7 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
           downloadedCollections.find(entry => entry.type === 'playlist' && entry.id === id)?.trackIds ?? [],
         );
     return { playlist, songs };
-  }, [store, id, downloadedCollections]);
+  }, [store, id, downloadedCollections, starredSongs, favoritesExternal, serverId]);
 
   const query = useOfflineFirstQuery<PlaylistDetail | null>({
     queryKey: [QueryKeys.Playlist, serverId, id],

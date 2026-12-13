@@ -5,7 +5,6 @@ import { parseLocalId } from '@/domain/identity/LocalId';
 import { integrationProvenance, serverProvenance } from '@/domain/identity/Provenance';
 import type { ExternalIds } from '@/domain/identity/ExternalIds';
 import type { FavoriteExternal } from '@/state/redux/slices/favoritesExternalSlice';
-import { Cover } from '@/domain/entities/Cover';
 
 /**
  * Costruisce uno `Song` stub da un Preferito esterno, sufficiente per

@@ -7,10 +7,11 @@ import { useSheetRef } from '@/components/useSheetRef';
 import { iconSize, onDark, onDarkAlpha, statusColor } from '@/constants/design';
 import type { Artist } from '@/domain/entities/Artist';
 import { promptConnectDownloader } from '@/features/downloaders/connectDownloaderPrompt';
-import { useWantToggle } from '@/features/entity-actions/shared/wantActions';
+import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
 import { useTheme } from '@/features/theme/useTheme';
 import { useIconSize } from '@/features/theme/useIconSize';
+import { useIsFavoriteArtist } from '@/features/favorites/useIsFavorite';
 import ArtistGetSheet from '@/features/wants/ArtistGetSheet';
 import { useWantGet } from '@/features/wants/useWantGet';
 
@@ -43,16 +44,15 @@ export default function ExternalActionRow({ artist }: { artist: Artist }) {
   const icons = useIconSize();
   const { canGetArtist } = useWantGet();
   const getSheetRef = useSheetRef();
-  const { isWanted, toggle } = useWantToggle(artist.localId, 'artist', 'artist-page');
+  const isFavoriteExternal = useIsFavoriteArtist(artist);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(artist.localId, 'artist');
   const { localArtist } = useLocalFirst();
 
-  // Already yours: there is nothing to want and nothing to fetch. The one rule
+  // Already yours: there is nothing to favorite and nothing to fetch. The one rule
   // answers that here as everywhere else (features/library/localFirst).
   const isInLibrary = localArtist(artist) !== null;
 
-  // An artist want carries the name in both fields: there is no separate credit
-  // to record, and `arrival`/`jobStatus` both read the artist off `want.artist`.
-  const wantPayload = {
+  const favoritePayload = {
     externalIds: artist.externalIds,
     title: artist.name,
     artist: artist.name,
@@ -80,13 +80,13 @@ export default function ExternalActionRow({ artist }: { artist: Artist }) {
         </DetailPlayAction>
 
         <DetailCircleAction
-          onPress={() => toggle(wantPayload)}
-          accessibilityLabel={t(isWanted ? 'a11y.detail.wanted' : 'a11y.detail.want')}
+          onPress={() => toggleFavoriteExternal(favoritePayload)}
+          accessibilityLabel={t(isFavoriteExternal ? 'a11y.detail.removeFromFavorites' : 'a11y.detail.addToFavorites')}
         >
           <Heart
             size={icons.row}
-            color={isWanted ? statusColor.success : colors.secondary}
-            fill={isWanted ? statusColor.success : 'none'}
+            color={isFavoriteExternal ? statusColor.favorite : colors.secondary}
+            fill={isFavoriteExternal ? statusColor.favorite : 'none'}
           />
         </DetailCircleAction>
       </DetailActionRow>

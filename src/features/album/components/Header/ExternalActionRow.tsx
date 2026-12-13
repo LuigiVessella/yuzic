@@ -13,11 +13,12 @@ import { makeLocalId } from '@/domain/identity/LocalId';
 import type { AlbumScreenModel } from '@/features/album/useAlbumScreenModel';
 import { promptConnectDownloader } from '@/features/downloaders/connectDownloaderPrompt';
 import { useAnyAlbumDownloaderConnected } from '@/features/downloaders/registry';
-import { useWantToggle } from '@/features/entity-actions/shared/wantActions';
+import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
 import { playableSongs } from '@/features/album/trackPlayability';
 import { usePlayingActions } from '@/features/playback/PlayingContext';
 import { useTheme } from '@/features/theme/useTheme';
 import { useIconSize } from '@/features/theme/useIconSize';
+import { useIsFavoriteAlbum } from '@/features/favorites/useIsFavorite';
 
 /**
  * Get, play-a-preview and Want for an album nobody's server has.
@@ -34,7 +35,8 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
   const { playSongInCollection, playSongs } = usePlayingActions();
   const { album, songs, playability, externalStatus: albumStatus } = model;
   const downloadSheetRef = useSheetRef();
-  const { isWanted, toggle: toggleWant } = useWantToggle(album?.localId, 'album', 'album-page');
+  const isFavoriteExternal = useIsFavoriteAlbum(album);
+  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(album?.localId, 'album');
 
   const previewSongs = useMemo(() => playableSongs(songs, playability).filter(song => song.contentKind === 'preview'), [songs, playability]);
   const librarySongs = useMemo(() => songs.filter(song => song.provenance.origin === 'server'), [songs]);
@@ -113,22 +115,22 @@ export default function ExternalActionRow({ model }: { model: AlbumScreenModel }
           </DetailCircleAction>
         )}
 
-        {/* Want beside Get, rather than only inside the `⋯`. They are the two
-            things you can do with a record nobody has, and one of them was two
-            taps further away than the other for no reason the screen showed. */}
+        {/* Preferito beside Get, rather than only inside the `⋯`. The heart
+            controls membership in the Favorites collection; Get is a separate
+            acquisition and never starts from the heart. */}
         <DetailCircleAction
-          onPress={() => toggleWant({
+          onPress={() => toggleFavoriteExternal({
             externalIds: album.externalIds,
             title: album.title,
             artist: album.artist.name,
             cover: album.cover,
           })}
-          accessibilityLabel={t(isWanted ? 'a11y.detail.wanted' : 'a11y.detail.want')}
+          accessibilityLabel={t(isFavoriteExternal ? 'a11y.detail.removeFromFavorites' : 'a11y.detail.addToFavorites')}
         >
           <Heart
             size={icons.row}
-            color={isWanted ? statusColor.success : colors.secondary}
-            fill={isWanted ? statusColor.success : 'none'}
+            color={isFavoriteExternal ? statusColor.favorite : colors.secondary}
+            fill={isFavoriteExternal ? statusColor.favorite : 'none'}
           />
         </DetailCircleAction>
       </DetailActionRow>

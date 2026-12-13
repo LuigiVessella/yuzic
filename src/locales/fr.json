@@ -1801,6 +1801,8 @@
       "downloaded": "Téléchargé",
       "downloading": "Téléchargement en cours",
       "getArtist": "Obtenir cet artiste",
+      "addToFavorites": "Ajouter aux Favoris",
+      "removeFromFavorites": "Retirer des Favoris",
       "want": "Souhaiter",
       "wanted": "Souhaité"
     },

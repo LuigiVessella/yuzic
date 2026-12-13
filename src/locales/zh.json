@@ -1794,6 +1794,8 @@
       "downloaded": "已下载",
       "downloading": "下载中",
       "getArtist": "获取此艺人",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "want": "想要",
       "wanted": "已想要"
     },

@@ -1791,6 +1791,8 @@
       "downloaded": "Downloaded",
       "downloading": "Downloading",
       "getArtist": "Get this artist",
+      "addToFavorites": "Add to Favorites",
+      "removeFromFavorites": "Remove from Favorites",
       "want": "Want",
       "wanted": "Wanted"
     },

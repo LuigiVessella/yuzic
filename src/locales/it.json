@@ -1782,16 +1782,19 @@
   },
   "a11y": {
     "detail": {
+    "detail": {
       "play": "Riproduci",
       "shuffle": "Mescola",
-      "playPreview": "Riproduci l'anteprima",
-      "downloadToServer": "Scarica sul tuo server",
+      "playPreview": "Anteprima",
+      "downloadToServer": "Scarica sul server",
       "download": "Scarica",
-      "cancelDownload": "Annulla il download",
+      "cancelDownload": "Annulla scaricamento",
       "downloaded": "Scaricato",
-      "downloading": "Download in corso",
-      "getArtist": "Prendi questo artista",
-      "want": "Vuoi",
+      "downloading": "In scaricamento",
+      "getArtist": "Ottieni questo artista",
+      "addToFavorites": "Aggiungi ai Preferiti",
+      "removeFromFavorites": "Rimuovi dai Preferiti",
+      "want": "Desidera",
       "wanted": "Nei desideri"
     },
     "rows": {
