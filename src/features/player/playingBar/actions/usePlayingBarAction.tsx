@@ -2,18 +2,14 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { SkipForward, Heart, Dices, Cast, PlusCircle } from 'lucide-react-native';
 import { usePlaying } from '@/features/playback/PlayingContext';
-import { useStarSong } from '@/features/library/useStarSong';
-import { useUnstarSong } from '@/features/library/useUnstarSong';
-import { useStarredSongs } from '@/features/library/useStarredSongs';
 import { PlayingBarAction } from '@/features/settings/appearance/state';
 import { notify } from '@/components/toast';
 import { useAlbums } from '@/features/album/useAlbums';
 import { useApi } from '@/providers/registry/useApi';
 import { useIsOffline } from '@/features/connectivity/useIsOffline';
 import { useTheme } from '@/features/theme/useTheme';
-import { iconSize, statusColor } from '@/constants/design';
-import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
-import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
+import { iconSize } from '@/constants/design';
+import { useSongFavorite } from '@/features/favorites/useSongFavorite';
 
 type PlayingBarActionConfig = {
   id: PlayingBarAction;
@@ -47,13 +43,10 @@ export function usePlayingBarAction(
   const api = useApi();
   const isOffline = useIsOffline();
 
-  const { songs: starredSongs } = useStarredSongs();
-  const star = useStarSong();
-  const unstar = useUnstarSong();
-
-  const isFavorite =
-    !!currentSong &&
-    starredSongs.some(s => s.localId === currentSong.localId);
+  // One heart, one answer, wherever it is drawn: the dock's is the same writer
+  // the player, the rows and the sheets use, so a favourite kept in two places
+  // goes from both or from neither.
+  const { isFavorite, toggle: toggleFavorite } = useSongFavorite(currentSong);
 
   const label = (key: PlayingBarAction) =>
     t(`settings.appearance.playingBarAction.actions.${key}`);
@@ -68,51 +61,25 @@ export function usePlayingBarAction(
       };
 
     case 'favorite': {
-      const isFavorite = useIsFavoriteReconciled(currentSong);
-      const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(currentSong.localId, 'track');
       return {
         id,
         icon: <Heart size={iconSize.control} color={iconColor} fill={isFavorite ? iconColor : 'none'} />,
         label: label('favorite'),
         selected: isFavorite,
-        onPress: async () => {
+        onPress: () => {
           if (!currentSong) return;
-
-          if (currentSong.provenance.origin === 'server') {
-            try {
-              if (isFavorite) {
-                await unstar.mutateAsync(currentSong.nativeId);
-                notify.success(
-                  t(
-                    isOffline
-                      ? 'playing.actions.removedFromFavoritesOffline'
-                      : 'playing.actions.removedFromFavorites',
-                    { title: currentSong.title }
-                  )
-                );
-              } else {
-                await star.mutateAsync(currentSong.nativeId);
-                notify.success(
-                  t(
-                    isOffline
-                      ? 'playing.actions.addedToFavoritesOffline'
-                      : 'playing.actions.addedToFavorites',
-                    { title: currentSong.title }
-                  )
-                );
-              }
-            } catch {
-              notify.error(t('playing.actions.updateFavoritesFailed'));
-            }
-            return;
-          }
-
-          // Entità esterna: il cuore controlla i Preferiti esterni, mai avvia un download.
-          toggleFavoriteExternal({
-            externalIds: currentSong.externalIds,
-            title: currentSong.title,
-            artist: currentSong.artist.name,
-            cover: currentSong.album.cover.kind === 'none' ? currentSong.cover : currentSong.album.cover,
+          toggleFavorite({
+            t,
+            favorite: {
+              title: currentSong.title,
+              artist: currentSong.artist.name,
+              cover: currentSong.album.cover.kind === 'none' ? currentSong.cover : currentSong.album.cover,
+            },
+            addedKey: 'playing.actions.addedToFavorites',
+            removedKey: 'playing.actions.removedFromFavorites',
+            failedKey: 'playing.actions.updateFavoritesFailed',
+            addedOfflineKey: 'playing.actions.addedToFavoritesOffline',
+            removedOfflineKey: 'playing.actions.removedFromFavoritesOffline',
           });
         },
       };

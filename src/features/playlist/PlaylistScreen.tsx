@@ -24,7 +24,7 @@ const PlaylistScreen: React.FC = () => {
   const { colors } = useTheme();
   const icons = useIconSize();
   const model: PlaylistScreenModel = usePlaylistScreenModel({ id });
-  const { playlist, songs, status, songsLoading, degraded } = model;
+  const { playlist, songs, albums, artists, status, songsLoading, degraded } = model;
   const insets = useSafeAreaInsets();
 
   if (status === 'loading') {
@@ -45,7 +45,13 @@ const PlaylistScreen: React.FC = () => {
 
   return (
     <View testID="playlist-screen" style={[styles.screen, { backgroundColor: colors.background }]}>
-      <PlaylistContent playlist={playlist} songs={songs} songsLoading={songsLoading} />
+      <PlaylistContent
+        playlist={playlist}
+        songs={songs}
+        albums={albums}
+        artists={artists}
+        songsLoading={songsLoading}
+      />
       {/* After the content, not before it: an absolutely positioned sibling
           is painted in tree order, so drawn first it sat underneath the
           screen it is meant to sit on top of (#319). */}

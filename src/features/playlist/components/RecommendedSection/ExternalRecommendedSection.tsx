@@ -17,6 +17,7 @@ import GetReviewSheet from '@/components/options/GetReviewSheet';
 import { useSheetRef } from '@/components/useSheetRef';
 import { useIsOffline } from '@/features/connectivity/useIsOffline';
 import { useAnyTrackDownloaderConnected } from '@/features/downloaders/registry';
+import { useHubStatus } from '@/features/external-streaming/useHubStatus';
 import { selectShowSourceHeaders } from '@/features/settings/appearance/state';
 import { selectSourceUse } from '@/features/settings/sources/state';
 import {
@@ -70,10 +71,18 @@ export const ExternalRecommendedSection: React.FC<Props> = ({ playlist, songs, o
   const scrobblesSimilar = useSelector(selectSourceUse(SCROBBLES_SIMILAR_USE)) && SCROBBLES_AVAILABLE;
   const catalogueSimilar = useSelector(selectSourceUse(CATALOGUE_SIMILAR_USE));
   const hasDownloader = useAnyTrackDownloaderConnected();
+  // The hub is not in the downloader registry, so a listener with only the
+  // Bridge connected has `hasDownloader` false and still has one Get that works
+  // — and the sheet it opens decides its routes from that capability too.
+  const { status: hubStatus } = useHubStatus();
+  const canAcquire = hasDownloader || hubStatus.access === 'enabled';
   const downloadSheetRef = useSheetRef();
   const [downloadSelection, setDownloadSelection] = useState<{
     album: Album;
-    track: { title: string; artist: string };
+    // Read off the sheet rather than restated: a track acquisition is addressed
+    // by its provider id and its own `localId`, and a local copy of that shape
+    // is how the identity used to go missing on the way in.
+    track: NonNullable<React.ComponentProps<typeof GetReviewSheet>['track']>;
   } | null>(null);
 
   const playlistArtistNames = useMemo(() => computePlaylistArtistNames(songs), [songs]);
@@ -111,7 +120,7 @@ export const ExternalRecommendedSection: React.FC<Props> = ({ playlist, songs, o
   }, [externalQuery.data, songs]);
 
   const handleDownloadExternalSong = useCallback(async (song: Song) => {
-    if (!hasDownloader) return;
+    if (!canAcquire) return;
     if (!song.album.nativeId) {
       notify.error(t('externalAlbum.download.startFailed'));
       return;
@@ -124,14 +133,28 @@ export const ExternalRecommendedSection: React.FC<Props> = ({ playlist, songs, o
         return;
       }
 
-      setDownloadSelection({ album, track: { title: song.title, artist: song.artist.name || album.artist.name } });
+      setDownloadSelection({
+        album,
+        // Identity as well as a name: a downloader searches by the pair, a hub
+        // acquisition is addressed by the provider id, and the want's row is
+        // found by the local id. Without them the sheet can only offer the
+        // routes that need neither, which is no route at all for a listener
+        // whose only acquisition path is the hub.
+        track: {
+          title: song.title,
+          artist: song.artist.name || album.artist.name,
+          localId: song.localId,
+          externalIds: song.externalIds,
+          durationMs: song.durationSeconds > 0 ? song.durationSeconds * 1000 : undefined,
+        },
+      });
       requestAnimationFrame(() => {
         downloadSheetRef.current?.present();
       });
     } catch {
       notify.error(t('externalAlbum.download.startFailed'));
     }
-  }, [downloadSheetRef, hasDownloader, t]);
+  }, [canAcquire, downloadSheetRef, t]);
 
   if (!canRecommend || isOffline || playlistArtistNames.length === 0) return null;
 

@@ -1,31 +1,21 @@
 import { useSelector } from 'react-redux';
-import { useStarredSongs } from '@/features/library/useStarredSongs';
 import { useStarredAlbums } from '@/features/library/useStarredAlbums';
 import { selectIsFavoriteExternal } from '@/state/redux/selectors/favoritesExternalSelectors';
-import type { Song } from '@/domain/entities/Song';
 import type { Album } from '@/domain/entities/Album';
 import type { Artist } from '@/domain/entities/Artist';
 
 /**
- * True quando la canzone è Preferita, sia che il Preferito risieda sul
- * server Jellyfin (starred) sia che sia un Preferito esterno salvato
- * localmente per il server attivo.
- *
- * Stesso contratto ovunque: Player, Playing Bar, Search, SongRow,
- * ExternalRow, Home, Playlist.
- */
-export function useIsFavoriteSong(song: Song): boolean {
-  const { songs: starredSongs } = useStarredSongs();
-  const isFavoriteExternal = useSelector(selectIsFavoriteExternal(song.localId));
-  return Boolean(starredSongs.some(s => s.localId === song.localId) || isFavoriteExternal);
-}
-
-/**
  * Stesso contratto per gli album.
+ *
+ * A song is deliberately absent here: a recording can be kept in two places at
+ * once, so its heart reads and writes through `useFavoriteRecord` and
+ * `useSongFavorite` rather than through a per-kind boolean that was the second
+ * answer to one question.
  */
-export function useIsFavoriteAlbum(album: Album): boolean {
+export function useIsFavoriteAlbum(album: Album | null): boolean {
   const { albums: starredAlbums } = useStarredAlbums();
-  const isFavoriteExternal = useSelector(selectIsFavoriteExternal(album.localId));
+  const isFavoriteExternal = useSelector(selectIsFavoriteExternal(album?.localId));
+  if (!album) return false;
   return Boolean(starredAlbums.some(a => a.localId === album.localId) || isFavoriteExternal);
 }
 

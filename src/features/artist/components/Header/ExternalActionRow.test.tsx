@@ -6,6 +6,13 @@ import ExternalActionRow from './ExternalActionRow';
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+jest.mock('@/components/haptics', () => ({ selection: () => {} }));
+jest.mock('@/features/favorites/useIsFavorite', () => ({
+  useIsFavoriteArtist: () => false,
+}));
+jest.mock('@/features/entity-actions/shared/favoriteExternalActions', () => ({
+  useFavoriteExternalToggle: () => ({ toggle: jest.fn(), isFavoriteExternal: false }),
+}));
 
 // Host-component stubs, so the row can be driven through the labels it hands
 // them rather than through their internals.
@@ -81,7 +88,7 @@ describe('an external artist screen', () => {
     const view = await render(<ExternalActionRow artist={artist} />);
 
     expect(view.getByLabelText('a11y.detail.getArtist')).toBeTruthy();
-    expect(view.getByLabelText('a11y.detail.want')).toBeTruthy();
+    expect(view.getByLabelText('a11y.detail.addToFavorites')).toBeTruthy();
   });
 
   it('reviews the Get rather than firing it', async () => {
@@ -108,22 +115,20 @@ describe('an external artist screen', () => {
     );
   });
 
-  it('saves the want on confirm, which is what gives the request somewhere to report', async () => {
+  it('does not save a want on Get confirm — heart and Get are separate actions now', async () => {
     await render(<ExternalActionRow artist={artist} />);
 
-    const { onConfirm } = mockSheetProps.mock.calls[0][0];
-    onConfirm();
-
-    expect(mockToggle).toHaveBeenCalledTimes(1);
+    const props = mockSheetProps.mock.calls[0][0];
+    expect(props.onConfirm).toBeUndefined();
+    expect(mockToggle).not.toHaveBeenCalled();
   });
 
   it('does not toggle a want that is already there — that would remove it', async () => {
     mockIsWanted = true;
     await render(<ExternalActionRow artist={artist} />);
 
-    const { onConfirm } = mockSheetProps.mock.calls[0][0];
-    onConfirm();
-
+    const props = mockSheetProps.mock.calls[0][0];
+    expect(props.onConfirm).toBeUndefined();
     expect(mockToggle).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,23 @@
 import React from 'react';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
+
+jest.mock('../../../i18n', () => ({
+  default: { t: (key: string) => key, use: () => {}, init: () => {} },
+}));
+jest.mock('@/components/haptics', () => ({ selection: () => {} }));
+// The heart is real here — rendered, labelled and pressable — only its writer is
+// stubbed, because the mutation belongs to `useSongFavorite`'s own suite. Read
+// inside the closure: the hoisted `require` of this module runs before the
+// declaration below has been initialised.
+const mockToggleFavorite = jest.fn();
+jest.mock('@/features/favorites/useSongFavorite', () => ({
+  useSongFavorite: () => ({
+    isFavorite: false,
+    isBusy: false,
+    isServerFavorite: false,
+    toggle: (...args: unknown[]) => mockToggleFavorite(...args),
+  }),
+}));
 
 import SongRow, { isExternalSong } from './index';
 import type { Song } from '@/domain/entities/Song';
@@ -57,10 +75,14 @@ jest.mock('@/components/toast', () => ({
 
 jest.mock('@/components/MediaListRow', () => {
   const { Text: RNText, View: RNView } = require('react-native');
-  function MockMediaListRow({ title }: any) {
+  // Renders the row's slots, not just its title: a stub that dropped
+  // `trailing` would hide the very controls these rows are meant to carry.
+  function MockMediaListRow({ title, leading, trailing }: any) {
     return (
       <RNView>
+        {leading}
         <RNText>{title}</RNText>
+        {trailing}
       </RNView>
     );
   }
@@ -153,5 +175,24 @@ describe('SongRow', () => {
       />
     );
     expect(view.getByText('External Song')).toBeTruthy();
+  });
+
+  it('gives the external row a heart that writes the favourite', async () => {
+    const view = await render(
+      <SongRow
+        song={externalSong}
+        albumTitle="External Album"
+        albumArtist="External Artist"
+      />
+    );
+
+    await fireEvent.press(view.getByLabelText('a11y.rows.addToFavorites'));
+
+    // A row that changes state visibly says nothing else, and it never starts
+    // an acquisition: the heart is the favourite and nothing more.
+    expect(mockToggleFavorite).toHaveBeenCalledWith(expect.objectContaining({
+      quiet: true,
+      favorite: expect.objectContaining({ title: 'External Song', artist: 'External Artist' }),
+    }));
   });
 });

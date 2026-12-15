@@ -29,7 +29,6 @@ import { Provider, useSelector } from 'react-redux';
 import { PersistGate } from 'redux-persist/integration/react';
 import store from '@/state/redux/store';
 import { persistor } from '@/state/redux/persistor';
-import { AppState } from 'react-native';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { PlayerExpansionProvider } from '@/features/player/PlayerExpansion';
 import PlayerHost from '@/features/player/PlayerHost';
@@ -46,7 +45,7 @@ import NetInfo from '@react-native-community/netinfo';
 import OfflineMutationReplayer from '@/features/offline/OfflineMutationReplayer';
 import { isLikelyNetworkError, setServerUnreachable } from '@/features/connectivity/serverReachability';
 import { QueryKeys } from '@/state/query/queryKeys';
-import { clearImageMemoryCache, runImageCacheMigration } from '@/features/artwork/imageCache';
+import { useImageMemoryCleanup } from '@/features/artwork/useImageMemoryCleanup';
 import { useClientCertificate } from '@/features/mtls/useClientCertificate';
 import { CredentialsGate } from '@/features/servers/CredentialsGate';
 import { isCatalogQuery } from '@/features/library/catalogPersistence';
@@ -209,25 +208,6 @@ const dehydrateOptions = {
 };
 
 const OFFLINE_TOAST_ID = 'offline-banner';
-
-function useImageMemoryCleanup() {
-  useEffect(() => {
-    runImageCacheMigration();
-    const appStateSubscription = AppState.addEventListener('change', state => {
-      if (state === 'background') {
-        clearImageMemoryCache();
-      }
-    });
-    const memoryWarningSubscription = AppState.addEventListener('memoryWarning', () => {
-      clearImageMemoryCache();
-    });
-
-    return () => {
-      appStateSubscription.remove();
-      memoryWarningSubscription.remove();
-    };
-  }, []);
-}
 
 
 /**

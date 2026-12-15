@@ -1,6 +1,16 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 
+jest.mock('../../../i18n', () => ({
+  default: { t: (key: string) => key, use: () => {}, init: () => {} },
+}));
+jest.mock('@/components/haptics', () => ({ selection: () => {} }));
+// The heart stays real (rendered, labelled, pressable); only its writer is
+// stubbed, since the favourite mutation belongs to `useSongFavorite`'s suite.
+jest.mock('@/features/favorites/useSongFavorite', () => ({
+  useSongFavorite: () => ({ isFavorite: false, isBusy: false, isServerFavorite: false, toggle: jest.fn() }),
+}));
+
 import SongRow from './index';
 import type { Song } from '@/domain/entities/Song';
 import { makeLocalId } from '@/domain/identity/LocalId';

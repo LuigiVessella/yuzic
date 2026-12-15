@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Link, Share2, SquareArrowOutUpRight } from 'lucide-react-native';
+import { Heart, Bookmark, Link, Share2, SquareArrowOutUpRight } from 'lucide-react-native';
 import type { Artist } from '@/domain/entities/Artist';
 import { iconSize, statusColor } from '@/constants/design';
 import type { ActionDef, BaseActionContext } from '../types';
@@ -69,7 +69,7 @@ export const artistExternalActions: ActionDef<Ctx>[] = [
   {
     id: 'want',
     label: ctx => ctx.t(ctx.isWanted ? 'externalAlbum.menu.wanted' : 'externalAlbum.menu.want'),
-    icon: ctx => React.createElement(Heart, {
+    icon: ctx => React.createElement(Bookmark, {
       size: sz,
       color: ctx.isWanted ? statusColor.success : ctx.colors.secondary,
       fill: ctx.isWanted ? statusColor.success : 'none',

@@ -13,6 +13,8 @@
 import { useCallback, useMemo } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useSelector } from 'react-redux';
+import type { Album } from '@/domain/entities/Album';
+import type { Artist } from '@/domain/entities/Artist';
 import type { Playlist } from '@/domain/entities/Playlist';
 import type { Song } from '@/domain/entities/Song';
 import type { PlaylistDetail } from '@/domain/entities/Detail';
@@ -30,15 +32,29 @@ import { resolvePlaylistOrigin, type PlaylistOrigin } from './playlistOrigin';
 import { FAVORITES_ID } from '@/constants/favorites';
 import { useStarredSongs } from '@/features/library/useStarredSongs';
 import { selectFavoritesExternalForActiveServer } from '@/state/redux/selectors/favoritesExternalSelectors';
-import { favoriteExternalToSong } from '@/features/favorites/favoriteExternalToSong';
+import {
+  favoriteExternalToAlbum,
+  favoriteExternalToArtist,
+  favoriteExternalToSong,
+} from '@/features/favorites/favoriteExternalToSong';
+import { sharedIdentifier } from '@/domain/identity/matching';
+import { musicMatch, songIdentity, type MusicIdentity } from '@/domain/identity/musicIdentity';
 import { serverProvenance } from '@/domain/identity/Provenance';
 import { makeLocalId } from '@/domain/identity/LocalId';
 import i18n from '@/i18n';
+import type { FavoriteExternal } from '@/state/redux/slices/favoritesExternalSlice';
 
 export type PlaylistRouteParams = {
   id: string;
 };
 
+/**
+ * The Favorites collection is a projection, not a playlist the server holds, so
+ * it carries the kinds no playlist can: a saved album and a saved artist.
+ *
+ * `songs` stays tracks only — it is what "play" queues — and the other two are
+ * what the album and artist rows render and navigate with.
+ */
 export type PlaylistScreenModel = {
   status: 'loading' | 'not-found' | 'error' | 'ready';
   playlist: Playlist | null;
@@ -53,7 +69,96 @@ export type PlaylistScreenModel = {
   /** Where this playlist came from — `null` until the playlist itself is
    *  known. */
   origin: PlaylistOrigin | null;
+  /** Only the Favorites collection has these; every other playlist is a list
+   *  of tracks and leaves them absent. */
+  albums?: Album[];
+  artists?: Artist[];
 };
+
+/** A server playlist is a list of tracks, so those two halves stay absent there. */
+type FavoritesDetail = PlaylistDetail & { albums?: Album[]; artists?: Artist[] };
+
+/**
+ * One row per recording, in the shape the row can actually use.
+ *
+ * The heart was pressed on a browsed record, so a favorite of a track the
+ * library already holds arrives as a second copy of the same recording with a
+ * different `LocalId`. Two rows for one song, and a queue that plays it twice,
+ * is what the collection looked like before this existed. Identity decides the
+ * merge — `musicMatch` for a track (it is the rule that already refuses to call
+ * a live take the studio recording), `sharedIdentifier` for an album or artist
+ * (an id namespace, so a release-group id cannot answer to a release id) — and
+ * never a title, which is how two different songs by a generic name got merged.
+ *
+ * The library's own copy always wins the row: it is the one that plays in full,
+ * and it is what the heart on the server writes. The external record is not
+ * deleted for being redundant — it stays in the saved collection, so the
+ * favorite survives the library copy leaving it.
+ */
+function buildFavoritesDetail(
+  serverId: string,
+  starredSongs: Song[],
+  starredAlbums: Album[],
+  favoritesExternal: FavoriteExternal[],
+): FavoritesDetail {
+  const songKeys: MusicIdentity[] = [];
+  const songs: Song[] = [];
+  const albumKeys: Album['externalIds'][] = [];
+  const albums: Album[] = [];
+  const artistKeys: Artist['externalIds'][] = [];
+  const artists: Artist[] = [];
+  const seen = new Set<string>();
+
+  const addSong = (song: Song) => {
+    if (seen.has(song.localId)) return;
+    const identity = songIdentity(song);
+    if (songKeys.some(known => musicMatch(known, identity))) return;
+    seen.add(song.localId);
+    songKeys.push(identity);
+    songs.push(song);
+  };
+
+  const addAlbum = (album: Album) => {
+    if (seen.has(album.localId)) return;
+    if (albumKeys.some(known => sharedIdentifier(known, album.externalIds))) return;
+    seen.add(album.localId);
+    albumKeys.push(album.externalIds);
+    albums.push(album);
+  };
+
+  const addArtist = (artist: Artist) => {
+    if (seen.has(artist.localId)) return;
+    if (artistKeys.some(known => sharedIdentifier(known, artist.externalIds))) return;
+    seen.add(artist.localId);
+    artistKeys.push(artist.externalIds);
+    artists.push(artist);
+  };
+
+  starredSongs.forEach(addSong);
+  starredAlbums.forEach(addAlbum);
+  for (const favorite of favoritesExternal) {
+    const track = favoriteExternalToSong(favorite);
+    if (track) addSong(track);
+    const album = favoriteExternalToAlbum(favorite);
+    if (album) addAlbum(album);
+    const artist = favoriteExternalToArtist(favorite);
+    if (artist) addArtist(artist);
+  }
+
+  const playlist: Playlist = {
+    localId: makeLocalId('playlist', serverProvenance(serverId), FAVORITES_ID),
+    nativeId: FAVORITES_ID,
+    provenance: serverProvenance(serverId),
+    externalIds: {},
+    title: i18n.t('playlist.favoritesTitle'),
+    cover: { kind: 'special', name: 'heart' },
+    isOwned: true,
+    // The queue is made of tracks, so membership lists tracks and nothing else.
+    songIds: songs.map(song => song.localId),
+    songCount: songs.length + albums.length + artists.length,
+  };
+  return { playlist, songs, albums, artists };
+}
 
 export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScreenModel {
   const { id } = params;
@@ -61,34 +166,26 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
   const activeServer = useSelector(selectActiveServer);
   const serverId = activeServer?.id;
   const { playlists: libraryPlaylists } = usePlaylists();
-  const { songs: starredSongs } = useStarredSongs();
+  const { songs: starredSongs, albums: starredAlbums } = useStarredSongs();
   const favoritesExternal = useSelector(selectFavoritesExternalForActiveServer);
   const store = useCatalogStore();
   const { getAllDownloadedCollections } = useDownloadState();
   const downloadedCollections = getAllDownloadedCollections();
 
+  // Computed once for both halves of the offline-first pair: the fallback and
+  // the query answer are the same projection, and were written out twice.
+  const favorites = useMemo(
+    () => (id === FAVORITES_ID && serverId
+      ? buildFavoritesDetail(serverId, starredSongs, starredAlbums ?? [], favoritesExternal)
+      : null),
+    [id, serverId, starredSongs, starredAlbums, favoritesExternal],
+  );
+
   const fallbackPlaylist = useMemo(() => {
     // La playlist sintetica Preferiti è una proiezione mista: anche offline
-    // deve mostrare le canzoni starred del server (dalla cache query) e i
-    // Preferiti esterni (da MMKV).
-    if (id === FAVORITES_ID && serverId) {
-      const allSongs = [
-        ...starredSongs,
-        ...favoritesExternal.map(favoriteExternalToSong),
-      ];
-      const playlist: Playlist = {
-        localId: makeLocalId('playlist', serverProvenance(serverId), FAVORITES_ID),
-        nativeId: FAVORITES_ID,
-        provenance: serverProvenance(serverId),
-        externalIds: {},
-        title: i18n.t('playlist.favoritesTitle'),
-        cover: { kind: 'special', name: 'heart' },
-        isOwned: true,
-        songIds: allSongs.map(song => song.localId),
-        songCount: allSongs.length,
-      };
-      return { playlist, songs: allSongs };
-    }
+    // deve mostrare le canzoni starred del server (dalla cache query), gli
+    // album starred e i Preferiti esterni (da MMKV) salvati per tipo.
+    if (favorites) return favorites;
 
     const playlist = store.playlistByNativeId.get(id);
     if (!playlist) return undefined;
@@ -109,32 +206,14 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
           downloadedCollections.find(entry => entry.type === 'playlist' && entry.id === id)?.trackIds ?? [],
         );
     return { playlist, songs };
-  }, [store, id, downloadedCollections, starredSongs, favoritesExternal, serverId]);
+  }, [store, id, downloadedCollections, favorites]);
 
-  const query = useOfflineFirstQuery<PlaylistDetail | null>({
+  const query = useOfflineFirstQuery<FavoritesDetail | null>({
     queryKey: [QueryKeys.Playlist, serverId, id],
     queryFn: async () => {
-      // La playlist sintetica Preferiti è una proiezione mista: canzoni
-      // starred del server più Preferiti esterni salvati localmente. Non passa
+      // La playlist sintetica Preferiti è una proiezione mista: non passa
       // per l'adapter del server, che conosce solo le starred di quel server.
-      if (id === FAVORITES_ID && serverId) {
-        const allSongs = [
-          ...starredSongs,
-          ...favoritesExternal.map(favoriteExternalToSong),
-        ];
-        const playlist: Playlist = {
-          localId: makeLocalId('playlist', serverProvenance(serverId), FAVORITES_ID),
-          nativeId: FAVORITES_ID,
-          provenance: serverProvenance(serverId),
-          externalIds: {},
-          title: i18n.t('playlist.favoritesTitle'),
-          cover: { kind: 'special', name: 'heart' },
-          isOwned: true,
-          songIds: allSongs.map(song => song.localId),
-          songCount: allSongs.length,
-        };
-        return { playlist, songs: allSongs };
-      }
+      if (favorites) return favorites;
       return getPlaylist({ kind: 'server', nativeId: id }, { api: api.playlists, libraryPlaylists });
     },
     enabled: !!serverId && !!id,
@@ -179,5 +258,7 @@ export function usePlaylistScreenModel(params: PlaylistRouteParams): PlaylistScr
     songsLoading: query.query.isFetching && songs.length === 0,
     degraded: query.degraded,
     origin,
+    albums: query.data?.albums,
+    artists: query.data?.artists,
   };
 }

@@ -12,6 +12,11 @@ import { notify } from '@/components/toast';
  * song sheet swaps in "…offline" toast copy while offline (queued sync),
  * the album sheet does not — see the entity-actions report for why that is
  * kept rather than unified.
+ *
+ * It answers what happened rather than swallowing the result: a caller that
+ * keeps a second copy of the same favorite elsewhere (`features/favorites`) must
+ * not retire that copy when the server refused the change, or the heart is
+ * half-removed and a toast is the only clue.
  */
 export async function toggleFavorite(opts: {
   isStarred: boolean;
@@ -26,8 +31,11 @@ export async function toggleFavorite(opts: {
   isOffline?: boolean;
   addedOfflineKey?: string;
   removedOfflineKey?: string;
+  /** A row that changes state visibly needs no toast saying it changed; a
+   *  failure still speaks. */
+  quiet?: boolean;
   close: () => void;
-}): Promise<void> {
+}): Promise<'added' | 'removed' | 'failed'> {
   selection();
   try {
     if (opts.isStarred) {
@@ -35,16 +43,19 @@ export async function toggleFavorite(opts: {
       const key = opts.offlineAware && opts.isOffline && opts.removedOfflineKey
         ? opts.removedOfflineKey
         : opts.removedKey;
-      notify.success(opts.t(key, { title: opts.title }));
+      if (!opts.quiet) notify.success(opts.t(key, { title: opts.title }));
+      return 'removed';
     } else {
       await opts.star();
       const key = opts.offlineAware && opts.isOffline && opts.addedOfflineKey
         ? opts.addedOfflineKey
         : opts.addedKey;
-      notify.success(opts.t(key, { title: opts.title }));
+      if (!opts.quiet) notify.success(opts.t(key, { title: opts.title }));
+      return 'added';
     }
   } catch {
     notify.error(opts.t(opts.failedKey));
+    return 'failed';
   } finally {
     opts.close();
   }

@@ -99,7 +99,6 @@ export default function ExternalActionRow({ artist }: { artist: Artist }) {
           cover: artist.cover,
         }}
         sheetRef={getSheetRef}
-        onConfirm={() => { if (!isWanted) toggle(wantPayload); }}
       />
     </>
   );

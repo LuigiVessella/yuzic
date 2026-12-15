@@ -10,6 +10,16 @@ import { useCatalogHydrated } from '@/features/library/useCatalogHydration';
 
 type UseStarredSongsResult = {
   songs: Song[];
+  /**
+   * The starred albums, from the same response.
+   *
+   * `api.starred.list` returns both halves in one call and this hook has always
+   * held both in its cache entry; only `songs` used to come out of it. The
+   * Favorites collection shows the starred albums too, and already reads this
+   * hook for the songs, so it takes them here rather than subscribing a second
+   * hook (`useStarredAlbums`) to the same query for the same data.
+   */
+  albums: Album[];
   isLoading: boolean;
   error: Error | null;
   /** True when showing persisted-cache data because the server couldn't be asked. */
@@ -44,6 +54,7 @@ export function useStarredSongs(): UseStarredSongsResult {
 
   return {
     songs: query.data.songs,
+    albums: query.data.albums,
     isLoading: query.isLoading,
     error: query.error,
     degraded: query.degraded,

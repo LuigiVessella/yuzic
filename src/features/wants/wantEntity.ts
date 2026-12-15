@@ -26,20 +26,38 @@ import { artistCoverSubject, missingCover } from '@/domain/entities/Cover';
 import type { Want } from '@/state/redux/slices/wantsSlice';
 
 /**
+ * The fields a saved record has to be rebuilt from.
+ *
+ * Deliberately narrower than `Want`: an external favorite stores the same five
+ * facts about the same browsed record and no `origin` (it was saved, not asked
+ * for). Naming the fields rather than the whole want is what lets
+ * `features/favorites` reuse these rebuilders instead of writing a second,
+ * subtly different one — which is exactly the drift that put fabricated songs
+ * in the playback queue.
+ */
+interface SavedRecord {
+  localId: Want['localId'];
+  externalIds?: Want['externalIds'];
+  title: string;
+  artist: string;
+  cover?: Want['cover'];
+}
+
+/**
  * Where the want's record came from, and what it was called there.
  *
  * A want saved before ids were parseable, or one typed in by hand, has no
  * origin to recover — it falls back to a name-only identity, which is enough
  * for a downloader that searches by name and honest about carrying no id.
  */
-function identityOf(want: Want): { provenance: Provenance; nativeId: string } {
+function identityOf(want: SavedRecord): { provenance: Provenance; nativeId: string } {
   const parsed = parseLocalId(want.localId);
   if (parsed) return { provenance: parsed.provenance, nativeId: parsed.nativeId };
   return { provenance: integrationProvenance('unknown'), nativeId: want.localId };
 }
 
 /** The album an album or track want stands for. */
-export function wantAlbum(want: Want): Album {
+export function wantAlbum(want: SavedRecord): Album {
   const { provenance, nativeId } = identityOf(want);
   const externalIds = normalizeExternalIds(want.externalIds);
   return {
@@ -63,7 +81,7 @@ export function wantAlbum(want: Want): Album {
 }
 
 /** The artist an artist want stands for. */
-export function wantArtist(want: Want): Artist {
+export function wantArtist(want: SavedRecord): Artist {
   const { provenance, nativeId } = identityOf(want);
   const name = want.artist || want.title;
   return {

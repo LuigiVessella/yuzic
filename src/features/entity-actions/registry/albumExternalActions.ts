@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, CloudDownload, ChevronRight, Link, Share2, SquareArrowOutUpRight, User } from 'lucide-react-native';
+import { Heart, Bookmark, CloudDownload, ChevronRight, Link, Share2, SquareArrowOutUpRight, User } from 'lucide-react-native';
 import type { Album } from '@/domain/entities/Album';
 import { iconSize, spacing, statusColor } from '@/constants/design';
 import type { ActionDef, BaseActionContext } from '../types';
@@ -79,7 +79,11 @@ export const albumExternalActions: ActionDef<Ctx>[] = [
   {
     id: 'want',
     label: ctx => ctx.t(ctx.isWanted ? 'externalAlbum.menu.wanted' : 'externalAlbum.menu.want'),
-    icon: ctx => React.createElement(Heart, {
+    // A bookmark, not a second heart: in this sheet the heart is the Favourite
+    // and means only that. Wanting is a different promise — it starts nothing —
+    // and two hearts a row apart, one red and one green, is the pair a listener
+    // has to decode every time.
+    icon: ctx => React.createElement(Bookmark, {
       size: sz,
       color: ctx.isWanted ? statusColor.success : ctx.colors.secondary,
       fill: ctx.isWanted ? statusColor.success : 'none',

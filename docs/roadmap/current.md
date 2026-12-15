@@ -1,4 +1,4 @@
-# Roadmap corrente — 12 dicembre 2026
+# Roadmap corrente — 15 dicembre 2026
 
 Fonte corrente per sequenza, gate e decisioni. Gli snapshot precedenti sono
 nell'[archivio](../archive/README.md) e mantengono i risultati osservati allora.
@@ -14,6 +14,7 @@ prova mancante sul binario specifico.
 | Android Auto | **Controlli nativi allineati; collaudo DHU/device pendente** | Next/Previous condividono `EngineCore` con lock screen e notifica; soltanto i successori nativi pronti sono comandabili senza JS. [Report P1/P2/P3](../phases/Yuzic-P1P2P3-Playback-Reliability-20261212.md). Nessuna deduzione di compatibilità dalla sola presenza del servizio o dalle fixture. |
 | Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 e 6C.3 integrate, ulteriori redesign richiedono un mandato circoscritto. |
 | Music Intelligence, profilo e raccolte unificate | **W1 wish list unificata integrata sul branch (Hub reale); resto oltre Home/Settings e progettazione separata** | [W1 — integrazione Hub reale](../phases/Yuzic-W1-Unified-Wishlist-20261211.md) — **SOURCE PASS**: contratto `/v1/acquisitions` implementato e testato su fixture, gate automatici verdi, nessun Get reale inviato e collaudo device aperto. Nessuna nuova importazione della cronologia né route di reporting. Gli studi e le dipendenze dal feed di contesto restano nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md); ulteriori redesign richiedono un mandato circoscritto. |
+| Preferiti Universali — raccolta unica e cuore riconciliato | **SOURCE PASS con correzioni · APK sospesa per decisione del proprietario · collaudo device aperto** | [Implementazione e correzioni](../phases/Yuzic-Favorites-Unified-Collection-Implementation.md). La prima stesura e il commit `93f233df` non erano verdi: nove regressioni di comportamento più tre difetti che i gate non avevano misurato — `src/locales/it.json` **non parsabile** (quindi `locales.test.ts` rossa su quel commit), un `ids.deezerId` nel codice di feature e `app/_layout.tsx` fuori budget di forma, questi ultimi due mai eseguiti perché `architecture:check` è una catena `&&`. Ora una sola lettura (`useFavoriteRecord`), un solo scrittore (`useSongFavorite`), Want reso `Bookmark` e non un secondo cuore, marcatore di migrazione persistito e validato. Jest 471 suite / 4.149 test, TypeScript e lint senza output, architecture 8/8 davvero. Commit locale separato su `feature/6c.2b-details-visual`: nessun push, merge, tag o build. |
 | P1/P2/P3 — integrità coda, MediaSession, Android Auto | **SOURCE PASS · APK `P1P2P3-test-r1` costruita · collaudi Samsung/DHU aperti** | [Report P1/P2/P3](../phases/Yuzic-P1P2P3-Playback-Reliability-20261212.md): P1 conserva la coda logica davanti a snapshot nativi ridotti senza resurrezione di rimozioni genuine; P2 allinea Next/Previous alla coda preparata e P3 mantiene il confine pending/JS. Jest 466/4.098, engine JVM 10/55 e architecture 8/8 verdi. APK dal commit `80f66d6f`, `dirty:false`, SHA-256 `9814c0f207a6d63d0af55c46551ce9efe56bc6b4590ebf310e770022d8b1d5c2`. Nessun dispositivo collegato: nessuna installazione o PASS funzionale dedotto. |
 
 ## Chiusura dell'incremento 6C.3 — 9 dicembre 2026
@@ -85,6 +86,63 @@ UNAUTHORIZED`. Dettaglio, contratto e collaudo preparato in
 [Yuzic-W1-Unified-Wishlist-20261211.md](../phases/Yuzic-W1-Unified-Wishlist-20261211.md).
 Prossimo gate: i sette casi 6C.2B e la singola Get reale sul Bridge di
 produzione, entrambi in carico al proprietario; P1/P2/P3 restano da iniziare.
+
+## Preferiti Universali — correzioni completate — 15 dicembre 2026
+
+Mandato di completamento delle correzioni avviate dalla revisione: nessun
+reset, nessuna riscrittura dell'architettura, nessuna modifica ai file del
+prefetch esterno. Su `feature/6c.2b-details-visual` dalla baseline `develop`:
+nessun nuovo branch, nessun push, nessun merge su `master`, nessun tag, nessun
+bump — `2.19.1-lv.1`/59 e `com.arinora.rawarr.test` immutati. Esito **SOURCE
+PASS · APK non prodotta (sospensione decisa dal proprietario) · collaudo device
+in carico al proprietario**.
+
+Nove regressioni di comportamento più tre difetti che nessun log aveva misurato.
+Quelle di comportamento: album e artisti preferiti fabbricati come `Song` e messi
+in coda, cuore del Player che lasciava la copia esterna salvata o la mostrava
+vuota, nessun Get per chi ha solo il Hub, secondo Get offerto mentre un lavoro è
+vivo, `CirclePlus` legacy senza cuore nel `RecommendedSection`, doppio cuore nei
+fogli esterni. Il più grave dei tre restanti è invisibile ai gate dichiarati:
+`93f233df` ha scritto `src/locales/it.json` con `"detail": {` aperto due volte,
+quindi **il file non è JSON valido** — `HEAD~1` e `HEAD~2` parseano, `HEAD` no.
+Poiché `locales.test.ts` importa quel JSON, la suite era rossa su quel commit e i
+suoi gate verde-non-erano. Gli altri due li nascondeva la catena `&&` di
+`architecture:check`, che si fermava alla prima violazione: un `ids.deezerId`
+scritto a mano nel codice di feature (`provider-branches`) e
+`src/app/_layout.tsx` a 404 righe su 400 (`file-shape`), toccato proprio dalle
+quattro righe della migrazione. Il primo passa da `ID_FIELDS`, la lista canonica
+di `domain/identity/matching`; il secondo riporta `useImageMemoryCleanup` in
+`features/artwork`, dove sta la cache che governa.
+
+Ciò che resta come modello: il marcatore `migratedByServer` è un tombstone
+persistito (sopravvive alla rimozione del Preferito e a
+`clearFavoritesExternalForServer`, sparisce solo con il server) e non una copia
+dei Wants; la migrazione è additiva e non tocca `jobRef` né l'idempotenza del
+Get, verificato-driving il riduttore reale di `wantsSlice`; la lettura del cuore
+è `useFavoriteRecord`, la scrittura `useSongFavorite`, la regola d'identità
+`favoritesForIdentity` — `useIsFavoriteReconciled.ts` e `useIsFavoriteSong` sono
+eliminati perché erano seconde risposte alla stessa domanda. Un `Want` è
+`Bookmark`, non un secondo `Heart`; un solo `Heart` per foglio, vincolato da test.
+Le righe della raccolta mista separano `songs`/`albums`/`artists`: premere play
+non mette in coda un album.
+
+Gate misurati l'ultima volta dopo ogni correzione, comprese le tre di cui sopra:
+Jest **471 suite / 4.149 test** passati, zero falliti; `npx tsc --noEmit` senza
+output con sentinella `VERDE` dal ramo `&&`; `npm run lint` senza problemi con la
+stessa sentinella; `npm run architecture:check` **8/8**, che per la prima volta
+significa che tutti e otto i controlli sono girati davvero, con allowlist
+invariata (nessuna nuova entrata, nessuna rimozione). `git diff --check` senza
+errori di whitespace. Dettaglio, evidenze e
+log in `build/favorites-review/` nel [report di fase](../phases/Yuzic-Favorites-Unified-Collection-Implementation.md).
+Un solo commit locale, *«Completa le correzioni dei Preferiti Universali»*, su
+`feature/6c.2b-details-visual`; le modifiche del prefetch
+esterno (`bridgeContinuation`, `PlayingContext`, `usePlayerSetup` e la loro doc
+di fase) restano fuori dal commit e intatte nel working tree.
+
+Prossimo gate, in carico al proprietario: coerenza del cuore fra Home, Discovery,
+Search, Album, Artist, Playlist, Coda e Player; riproduzione della playlist
+mista; un Get reale dal `RecommendedSection` con solo il Hub; poi la decisione
+se rimuovere l'ingresso separato *Desideri*.
 
 ## Ingresso in 6B — baseline storica del 2 dicembre
 

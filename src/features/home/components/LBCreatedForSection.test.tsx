@@ -12,6 +12,13 @@ const mockPlayRecording = jest.fn();
 jest.mock('@/features/entity-actions/SongActionSheetContext', () => ({
   useSongActionSheets: () => ({ openSongOptions: jest.fn() }),
 }));
+jest.mock('@/components/haptics', () => ({ selection: () => {} }));
+// The heart is the row's own; its writer is stubbed here so this screen's test
+// does not pull the mutation graph (`useStarSong` reaches the provider registry,
+// which needs a live i18n instance).
+jest.mock('@/features/favorites/useSongFavorite', () => ({
+  useSongFavorite: () => ({ isFavorite: false, isBusy: false, isServerFavorite: false, toggle: jest.fn() }),
+}));
 
 jest.mock('@/features/library/useLocalFirst', () => ({
   useLocalFirst: () => ({

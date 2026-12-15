@@ -5,11 +5,16 @@ import { FlashList } from '@shopify/flash-list';
 import { useTranslation } from 'react-i18next';
 
 import type { Playlist } from '@/domain/entities/Playlist';
+import type { Album } from '@/domain/entities/Album';
+import type { Artist } from '@/domain/entities/Artist';
 import type { Song } from '@/domain/entities/Song';
 import SongRow from '@/components/rows/SongRow';
 import LoadingSongRow from '@/components/rows/SongRow/Loading';
+import AlbumRow from '@/components/rows/AlbumRow';
+import ArtistRow from '@/components/rows/ArtistRow';
 import SectionEmptyState from '@/features/home/components/SectionEmptyState';
 import { useStarredSongs } from '@/features/library/useStarredSongs';
+import { useMatchedNavigation } from '@/features/sources/useMatchedNavigation';
 
 import Header, { PlaylistHeaderBar } from '../Header';
 import RecommendedSection from '../RecommendedSection';
@@ -25,18 +30,25 @@ type Props = {
   playlist: Playlist;
   songs: Song[];
   songsLoading?: boolean;
+  /** Only the Favorites collection has any: a saved album or artist is not a
+   *  playlist member, so it is drawn after the tracks it sits beside. */
+  albums?: Album[];
+  artists?: Artist[];
 };
 
 type SongItem = { type: 'song'; song: Song };
+type AlbumItem = { type: 'album'; album: Album };
+type ArtistItem = { type: 'artist'; artist: Artist };
 type SkeletonItem = { type: 'skeleton'; id: string };
-type ListItem = SongItem | SkeletonItem;
+type ListItem = SongItem | AlbumItem | ArtistItem | SkeletonItem;
 
-const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => {
+const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading, albums, artists }) => {
   const scrollClearance = useScrollClearance();
   const { listInset, fullBleed } = useContentInset();
   const { t } = useTranslation();
   const { songs: starredSongs } = useStarredSongs();
   const favoritesExternal = useSelector(selectFavoritesExternalForActiveServer);
+  const { navigateToAlbum, navigateToArtist } = useMatchedNavigation();
   const optionsRef = useRef<BottomSheetModal>(null);
   const [editing, setEditing] = useState(false);
   const startEditing = useCallback(() => setEditing(true), []);
@@ -49,15 +61,25 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
     () => new Set(favoritesExternal.map(favorite => favorite.localId)),
     [favoritesExternal]
   );
-  const isFavorite = (song: Song) =>
-    starredSongIds.has(song.localId) || favoriteExternalIds.has(song.localId);
+  const isFavorite = useCallback(
+    (song: Song) => starredSongIds.has(song.localId) || favoriteExternalIds.has(song.localId),
+    [starredSongIds, favoriteExternalIds]
+  );
   const items = useMemo<ListItem[]>(() => {
     if (songsLoading) {
       return Array.from({ length: 8 }, (_, i) => ({ type: 'skeleton' as const, id: `sk-${i}` }));
     }
 
-    return songs.map(song => ({ type: 'song', song }));
-  }, [songs, songsLoading]);
+    const entries: ListItem[] = songs.map(song => ({ type: 'song', song }));
+    if (!editing) {
+      // Saved albums and artists are part of the collection a heart built, so
+      // they belong in the same scroll — but never in the queue, which is why
+      // they are excluded while the list is being reordered.
+      albums?.forEach(album => entries.push({ type: 'album', album }));
+      artists?.forEach(artist => entries.push({ type: 'artist', artist }));
+    }
+    return entries;
+  }, [songs, songsLoading, albums, artists, editing]);
 
   // Hoisted for the reason given in the album screen: a literal here is a
   // guaranteed miss on `SongRow`'s memo.
@@ -66,6 +88,12 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
   const renderItem = useCallback(({ item }: { item: ListItem }) => {
     if (item.type === 'skeleton') {
       return <LoadingSongRow />;
+    }
+    if (item.type === 'album') {
+      return <AlbumRow album={item.album} onPress={navigateToAlbum} />;
+    }
+    if (item.type === 'artist') {
+      return <ArtistRow artist={item.artist} onPress={navigateToArtist} />;
     }
 
     return (
@@ -76,7 +104,7 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
         isFavorite={isFavorite(item.song)}
       />
     );
-  }, [starredSongIds, collection]);
+  }, [isFavorite, collection, navigateToAlbum, navigateToArtist]);
 
   if (editing && !songsLoading) {
     return <PlaylistEditList playlist={playlist} songs={songs} onDone={stopEditing} />;
@@ -90,7 +118,11 @@ const PlaylistContent: React.FC<Props> = ({ playlist, songs, songsLoading }) => 
         <>
       <FlashList<ListItem>
         data={items}
-        keyExtractor={(item, index) => item.type === 'song' ? `${item.song.localId}:${index}` : item.id}
+        keyExtractor={item => item.type === 'skeleton'
+          ? item.id
+          : item.type === 'song' ? `song:${item.song.localId}`
+            : item.type === 'album' ? `album:${item.album.localId}`
+              : `artist:${item.artist.localId}`}
         renderItem={renderItem}
         ListHeaderComponent={
           <View style={fullBleed}>

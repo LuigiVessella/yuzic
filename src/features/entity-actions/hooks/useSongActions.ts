@@ -7,26 +7,20 @@ import { useTheme } from '@/features/theme/useTheme';
 import { useApi } from '@/providers/registry/useApi';
 import { notify } from '@/components/toast';
 import { selectSongPlayCount } from '@/state/redux/selectors/statsSelectors';
-import { useIsOffline } from '@/features/connectivity/useIsOffline';
 import { useSimilarityService } from '@/providers/registry/similarityService';
 import { generateSimilarPlaylistForSong } from '@/features/playlist/generateSimilarPlaylist';
 import { usePlayingState, usePlayingActions } from '@/features/playback/PlayingContext';
 import { usePreviewPlayer } from '@/features/playback/usePreviewPlayer';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
-import { useStarredSongs } from '@/features/library/useStarredSongs';
-import { useStarSong } from '@/features/library/useStarSong';
-import { useUnstarSong } from '@/features/library/useUnstarSong';
 import { useDownload } from '@/features/offline/DownloadContext';
 import { useAnyDownloaderConnected, useAnyTrackDownloaderConnected } from '@/features/downloaders/registry';
 import { useHubStatus } from '@/features/external-streaming/useHubStatus';
 import type { Song } from '@/domain/entities/Song';
 import type { Album } from '@/domain/entities/Album';
-import { toggleFavorite } from '../shared/starActions';
 import { confirmDestructive } from '@/components/confirmDestructive';
 import { useWantToggle } from '../shared/wantActions';
-import { useFavoriteExternalToggle } from '../shared/favoriteExternalActions';
 import { useGeneratePlaylistAction } from '../shared/generatePlaylistAction';
-import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
+import { useSongFavorite } from '@/features/favorites/useSongFavorite';
 import { useSleepTimer } from '@/features/player/sleepTimer';
 import { useRating } from '@/features/ratings/useRatings';
 import { useRatingsAvailable } from '@/features/ratings/useRatingsAvailable';
@@ -40,7 +34,6 @@ export function useSongLibraryActions(
 ) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const isOffline = useIsOffline();
   const router = useRouter();
   const api = useApi();
   const similarity = useSimilarityService();
@@ -51,11 +44,10 @@ export function useSongLibraryActions(
   const rating = useRating(song);
   const { addToQueue, playNext, startSongRadio } = usePlayingActions();
   const instantMixInFlightRef = useRef(false);
-
-  const { songs: starredSongs } = useStarredSongs();
-  const starSong = useStarSong();
-  const unstarSong = useUnstarSong();
-  const isStarred = starredSongs.some(s => s.localId === song.localId);
+  // The sheet's heart is the same control the player's and the row's are: one
+  // reconciled read, and a removal that retires every copy of the recording
+  // rather than only the one this sheet happens to be looking at.
+  const favorite = useSongFavorite(song);
 
   const { downloadTrack, deleteDownloadedTrack, isTrackDownloaded, isTrackDownloading } = useDownload();
   const isDownloaded = isTrackDownloaded(song.localId);
@@ -73,16 +65,21 @@ export function useSongLibraryActions(
 
   const ctx: SongLibraryActionContext = {
     kind: 'song', origin: 'library', song, t, colors, close: opts.close,
-    isStarred, ratingsAvailable, rating,
+    isStarred: favorite.isFavorite, ratingsAvailable, rating,
     isDownloaded, isDownloading, isGeneratingPlaylist, similarPlaylistAvailable,
     sleepTimer, sleepTimerAvailable: Boolean(opts.onSleepTimer),
     handlers: {
-      toggleFavorite: () => void toggleFavorite({
-        isStarred, star: () => starSong.mutateAsync(song.nativeId), unstar: () => unstarSong.mutateAsync(song.nativeId),
-        t, title: song.title, offlineAware: true, isOffline,
+      toggleFavorite: () => favorite.toggle({
+        t,
+        close: opts.close,
+        favorite: {
+          title: song.title,
+          artist: song.artist.name,
+          cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+        },
         addedKey: 'songOptions.toasts.addedToFavorites', removedKey: 'songOptions.toasts.removedFromFavorites',
         addedOfflineKey: 'songOptions.toasts.addedToFavoritesOffline', removedOfflineKey: 'songOptions.toasts.removedFromFavoritesOffline',
-        failedKey: 'songOptions.toasts.updateFavoritesFailed', close: opts.close,
+        failedKey: 'songOptions.toasts.updateFavoritesFailed',
       }),
       addToQueue: async () => {
         if (!currentSong) { notify.error(t('songOptions.toasts.nothingPlaying')); return; }
@@ -156,8 +153,10 @@ export function useSongExternalActions(
   // here as everywhere else (features/library/localFirst).
   const { localSong } = useLocalFirst();
   const isInLibrary = localSong(song) !== null;
-  const isFavoriteExternal = useIsFavoriteReconciled(song);
-  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(song.localId, 'track');
+  // Same reconciled heart as the row and the player: a track that is both
+  // starred in the library and saved from a browse shows one state here and
+  // writes to both on removal.
+  const favorite = useSongFavorite(song);
   const { playRecording } = usePlayingActions();
   const { toggle: playPreview } = usePreviewPlayer();
   const previewUrl = opts.previewUrl ?? (song.contentKind === 'preview' ? song.streamId : undefined);
@@ -165,7 +164,7 @@ export function useSongExternalActions(
 
   const ctx: SongExternalActionContext = {
     kind: 'song', origin: 'external', song, t, colors, close: opts.close, canPlay, canPreview: canPlay && !!previewUrl,
-    isWanted, isInLibrary, isFavoriteExternal, canDownload, canDownloadTrack, hubGet: hubStatus.access === 'enabled',
+    isWanted, isInLibrary, isFavoriteExternal: favorite.isFavorite, canDownload, canDownloadTrack, hubGet: hubStatus.access === 'enabled',
     handlers: {
       play: () => { opts.close(); void playRecording(song); },
       preview: () => {
@@ -173,11 +172,15 @@ export function useSongExternalActions(
         opts.close();
         void playPreview(song, previewUrl);
       },
-      toggleFavoriteExternal: () => toggleFavoriteExternal({
-        externalIds: song.externalIds,
-        title: song.title,
-        artist: song.artist.name || opts.albumArtist,
-        cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+      toggleFavoriteExternal: () => favorite.toggle({
+        t,
+        close: opts.close,
+        quiet: true,
+        favorite: {
+          title: song.title,
+          artist: song.artist.name || opts.albumArtist,
+          cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+        },
       }),
       // The album's cover, not the song's own: a track want is looked up as
       // the record it is on, which is the only thing an artwork archive has a

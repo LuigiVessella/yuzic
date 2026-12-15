@@ -1,3 +1,4 @@
+import { Bookmark, Heart } from 'lucide-react-native';
 import { resolveActions } from './types';
 import {
   _actionRegistrySummary,
@@ -28,13 +29,13 @@ describe('_actionRegistrySummary', () => {
       'favorite', 'rating', 'addToQueue', 'addToEnd', 'addToPlaylist', 'sleepTimer', 'download',
       'goToAlbum', 'goToArtist', 'instantMix', 'generatePlaylist',
     ]);
-    expect(_actionRegistrySummary['song.external']).toEqual(['play', 'preview', 'inLibrary', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+    expect(_actionRegistrySummary['song.external']).toEqual(['favorite', 'play', 'preview', 'inLibrary', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
     expect(_actionRegistrySummary['album.library']).toEqual([
       'favorite', 'rating', 'play', 'shuffle', 'addToNext', 'addToEnd', 'shuffleToQueue',
       'generatePlaylist', 'goToAlbum', 'viewExternal', 'share', 'download',
     ]);
     expect(_actionRegistrySummary['album.external']).toEqual([
-      'inLibrary', 'downloading', 'want', 'get', 'noServiceConnected',
+      'favorite', 'inLibrary', 'downloading', 'want', 'get', 'noServiceConnected',
       'goToArtist', 'share', 'openInSource',
     ]);
     expect(_actionRegistrySummary.artist).toEqual([
@@ -43,7 +44,7 @@ describe('_actionRegistrySummary', () => {
     // Want leads, and the ownership row that settles it comes first — the
     // same shape as `album.external` above.
     expect(_actionRegistrySummary['artist.external']).toEqual([
-      'inLibrary', 'want', 'share', 'openInSource',
+      'favorite', 'inLibrary', 'want', 'share', 'openInSource',
     ]);
     expect(_actionRegistrySummary.playlist).toEqual([
       'play', 'shuffle', 'addToQueue', 'shuffleToQueue', 'goToPlaylist', 'download', 'share', 'editSongs', 'rename', 'delete',
@@ -117,8 +118,8 @@ function songExternalCtx(overrides: Partial<SongExternalActionContext> = {}): So
       artist: { name: 'An Artist' },
     } as SongExternalActionContext['song'],
     t, colors: { secondary: '#000', placeholder: '#999' }, close: noop, canPlay: true, canPreview: false,
-    isWanted: false, isInLibrary: false, canDownload: false, canDownloadTrack: false, hubGet: false,
-    handlers: { play: noop, preview: noop, toggleWant: noop, openAlbumGet: noop, openTrackGet: noop, goToAlbum: noop, goToArtist: noop },
+    isWanted: false, isInLibrary: false, isFavoriteExternal: false, canDownload: false, canDownloadTrack: false, hubGet: false,
+    handlers: { play: noop, preview: noop, toggleFavoriteExternal: noop, toggleWant: noop, openAlbumGet: noop, openTrackGet: noop, goToAlbum: noop, goToArtist: noop },
     ...overrides,
   };
 }
@@ -128,21 +129,21 @@ describe('songExternalActions', () => {
   // ownership, only a title and a credit to resolve against.
   it('shows Play, Want and navigation for a catalogue recording without a downloader', () => {
     expect(resolveActions(songExternalActions, songExternalCtx()).map(a => a.id))
-      .toEqual(['play', 'want', 'goToAlbum', 'goToArtist']);
+      .toEqual(['favorite', 'play', 'want', 'goToAlbum', 'goToArtist']);
   });
 
   it('offers an explicit preview independently of Play and Get', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx({
       canPreview: true, canDownload: true, canDownloadTrack: true,
     })).map(a => a.id);
-    expect(ids).toEqual(['play', 'preview', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['favorite', 'play', 'preview', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
   });
 
   // The hub is not a downloader in the registry, so without these rows a
   // listener whose bridge acquires on its own sees no way to ask for it.
   it('offers both Get rows to a bridge-only listener', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx({ hubGet: true })).map(a => a.id);
-    expect(ids).toEqual(['play', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['favorite', 'play', 'want', 'getSong', 'get', 'goToAlbum', 'goToArtist']);
   });
 
   it('keeps album actions hidden when a single track has no album id', () => {
@@ -150,7 +151,7 @@ describe('songExternalActions', () => {
       canDownload: true, canDownloadTrack: true,
       song: { localId: 'track-1', album: { title: 'Single' }, artist: { name: 'An Artist' } } as SongExternalActionContext['song'],
     })).map(a => a.id);
-    expect(ids).toEqual(['play', 'want', 'getSong', 'goToArtist']);
+    expect(ids).toEqual(['favorite', 'play', 'want', 'getSong', 'goToArtist']);
   });
 
   it('hides Want entirely when the song has no localId', () => {
@@ -171,13 +172,13 @@ describe('songExternalActions', () => {
 
     // Owning it settles Want and Get; where the album and artist live is a
     // separate question that ownership does not answer.
-    expect(ids).toEqual(['play', 'inLibrary', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['favorite', 'play', 'inLibrary', 'goToAlbum', 'goToArtist']);
   });
 
   it('leaves the inLibrary row out — and Want in — for a track nobody owns', () => {
     const ids = resolveActions(songExternalActions, songExternalCtx()).map(a => a.id);
 
-    expect(ids).toEqual(['play', 'want', 'goToAlbum', 'goToArtist']);
+    expect(ids).toEqual(['favorite', 'play', 'want', 'goToAlbum', 'goToArtist']);
   });
 });
 
@@ -233,19 +234,19 @@ function albumExternalCtx(overrides: Partial<AlbumExternalActionContext> = {}): 
     kind: 'album', origin: 'external',
     album: { localId: 'local:album:ext:deezer:1' } as AlbumExternalActionContext['album'],
     t, colors: { secondary: '#000', muted: '#333', placeholder: '#999' }, close: noop,
-    status: { kind: 'none' }, isWanted: false, canDownload: false, hubGet: false,
+    status: { kind: 'none' }, isWanted: false, isFavoriteExternal: false, canDownload: false, hubGet: false,
     // Nothing identifies this stub publicly and it names no artist, so the
     // three record-level rows stay out unless a test asks for them.
     webSourceNameKey: null, canGoToArtist: false,
-    handlers: { toggleWant: noop, openGet: noop, goToArtist: noop, share: noop, openInSource: noop },
+    handlers: { toggleFavoriteExternal: noop, toggleWant: noop, openGet: noop, goToArtist: noop, share: noop, openInSource: noop },
     ...overrides,
   };
 }
 
 describe('albumExternalActions', () => {
-  it('shows only the inert "in library" row when already matched, hiding Want/Get', () => {
+  it('shows favorite plus the inert "in library" row when already matched, hiding Want/Get', () => {
     const ids = resolveActions(albumExternalActions, albumExternalCtx({ status: { kind: 'in_library' } })).map(a => a.id);
-    expect(ids).toEqual(['inLibrary']);
+    expect(ids).toEqual(['favorite', 'inLibrary']);
   });
 
   it('shows only the inert "downloading" row while a matching acquisition is in flight', () => {
@@ -253,7 +254,7 @@ describe('albumExternalActions', () => {
       albumExternalActions,
       albumExternalCtx({ status: { kind: 'downloading', progress: 42, source: 'lidarr' } })
     ).map(a => a.id);
-    expect(ids).toEqual(['downloading']);
+    expect(ids).toEqual(['favorite', 'downloading']);
   });
 
   it('falls back to "no service connected" (disabled, not just absent) when nothing can Get it', () => {
@@ -286,7 +287,7 @@ describe('albumExternalActions', () => {
     });
     const ids = resolveActions(albumExternalActions, ctx).map(a => a.id);
 
-    expect(ids).toEqual(['inLibrary', 'goToArtist', 'share', 'openInSource']);
+    expect(ids).toEqual(['favorite', 'inLibrary', 'goToArtist', 'share', 'openInSource']);
   });
 
   it('leaves Share and Open in … out when no source addresses the album', () => {
@@ -305,24 +306,24 @@ describe('artistExternalActions', () => {
     kind: 'artist', origin: 'external',
     artist: { localId: 'local:artist:ext:deezer:9' } as ArtistExternalActionContext['artist'],
     t, colors: { secondary: '#000' }, close: noop,
-    isWanted: false, isInLibrary: false,
+    isWanted: false, isInLibrary: false, isFavoriteExternal: false,
     webSourceNameKey: 'settings.sources.deezer.name',
-    handlers: { toggleWant: noop, share: noop, openInSource: noop },
+    handlers: { toggleFavoriteExternal: noop, toggleWant: noop, share: noop, openInSource: noop },
     ...overrides,
   });
 
-  it('carries none of the library actions a browsed artist cannot do', () => {
+  it('carries favorite plus none of the library actions a browsed artist cannot do', () => {
     const ids = resolveActions(artistExternalActions, artistExternalCtx()).map(a => a.id);
 
-    expect(ids).toEqual(['want', 'share', 'openInSource']);
+    expect(ids).toEqual(['favorite', 'want', 'share', 'openInSource']);
     expect(ids).not.toContain('play');
     expect(ids).not.toContain('download');
   });
 
-  it('leads with Want, the way the external album sheet does', () => {
+  it('leads with Favorite, then Want', () => {
     const ids = resolveActions(artistExternalActions, artistExternalCtx()).map(a => a.id);
 
-    expect(ids[0]).toBe('want');
+    expect(ids[0]).toBe('favorite');
   });
 
   it('says so once the want is saved, and never offers to fetch anything itself', () => {
@@ -341,7 +342,7 @@ describe('artistExternalActions', () => {
   it('replaces Want with an inert In Library row for an artist already held', () => {
     const actions = resolveActions(artistExternalActions, artistExternalCtx({ isInLibrary: true }));
 
-    expect(actions.map(a => a.id)).toEqual(['inLibrary', 'share', 'openInSource']);
+    expect(actions.map(a => a.id)).toEqual(['favorite', 'inLibrary', 'share', 'openInSource']);
     expect(actions.find(a => a.id === 'inLibrary')?.disabled).toBe(true);
   });
 
@@ -349,7 +350,7 @@ describe('artistExternalActions', () => {
     const ids = resolveActions(artistExternalActions, artistExternalCtx({ webSourceNameKey: null })).map(a => a.id);
 
     // Share and "Open in …" need a public page; saving one does not.
-    expect(ids).toEqual(['want']);
+    expect(ids).toEqual(['favorite', 'want']);
   });
 });
 
@@ -422,5 +423,55 @@ describe('playlistActions', () => {
     expect(del.disabled).toBe(true);
     expect(del.loading).toBe(true);
     expect(del.labelColor).toBeTruthy();
+  });
+});
+
+/**
+ * One heart per sheet.
+ *
+ * The heart is the Favourite and only that; a Want is a different promise — it
+ * saves an intent and starts nothing. Drawing both as hearts (which is what the
+ * external sheets did, one red and one green a row apart) means the sheet asks
+ * "is this a favourite?" twice and answers it differently both times, so the
+ * removal path is ambiguous to the reader as well as to the code.
+ */
+describe('external sheets keep the heart and the bookmark apart', () => {
+  const iconType = (node: unknown) => (node as { type?: unknown } | null)?.type;
+
+  const assertOneHeart = (
+    rows: { id: string; icon: unknown }[],
+    wantId = 'want',
+  ) => {
+    expect(rows.filter(row => iconType(row.icon) === Heart).map(row => row.id)).toEqual(['favorite']);
+    const wanted = rows.find(row => row.id === wantId);
+    expect(wanted).toBeDefined();
+    expect(iconType(wanted!.icon)).toBe(Bookmark);
+  };
+
+  it('on the external song sheet', () => {
+    const ctx = songExternalCtx();
+    assertOneHeart(resolveActions(songExternalActions, ctx).map(a => ({ id: a.id, icon: a.icon })));
+  });
+
+  it('on the external album sheet', () => {
+    const ctx = albumExternalCtx();
+    assertOneHeart(resolveActions(albumExternalActions, ctx).map(a => ({ id: a.id, icon: a.icon })));
+  });
+
+  it('on the external artist sheet', () => {
+    const ctx = {
+      kind: 'artist', origin: 'external',
+      artist: { localId: 'local:artist:ext:deezer:9' } as ArtistExternalActionContext['artist'],
+      t, colors: { secondary: '#000' }, close: noop,
+      isWanted: false, isInLibrary: false, isFavoriteExternal: false,
+      webSourceNameKey: 'settings.sources.deezer.name',
+      handlers: { toggleFavoriteExternal: noop, toggleWant: noop, share: noop, openInSource: noop },
+    } satisfies ArtistExternalActionContext;
+    assertOneHeart(resolveActions(artistExternalActions, ctx).map(a => ({ id: a.id, icon: a.icon })));
+  });
+
+  it('even once the favourite is filled, which restyles the heart and does not add one', () => {
+    const ctx = songExternalCtx({ isFavoriteExternal: true });
+    assertOneHeart(resolveActions(songExternalActions, ctx).map(a => ({ id: a.id, icon: a.icon })));
   });
 });

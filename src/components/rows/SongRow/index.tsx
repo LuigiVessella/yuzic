@@ -24,8 +24,7 @@ import Touchable from '@/components/Touchable';
 import SongOptions from '@/components/options/SongOptions';
 import { useSheetRef } from '@/components/useSheetRef';
 import { useLocalFirst } from '@/features/library/useLocalFirst';
-import { useIsFavoriteReconciled } from '@/features/favorites/useIsFavoriteReconciled';
-import { useFavoriteExternalToggle } from '@/features/entity-actions/shared/favoriteExternalActions';
+import { useSongFavorite } from '@/features/favorites/useSongFavorite';
 
 type SongRowSong = Song;
 
@@ -88,8 +87,10 @@ const ExternalSongRowView: React.FC<{
 
   const { playRecording } = usePlayingActions();
   const handlePress = onPress ?? (() => { void playRecording(song); });
-  const isFavoriteExternal = useIsFavoriteReconciled(song);
-  const { toggle: toggleFavoriteExternal } = useFavoriteExternalToggle(song.localId, 'track');
+  // The row's heart is the same control the player's is: it reads the one
+  // reconciled favourite state and writes to whoever holds it, so a track that
+  // is both starred and saved does not answer to two different hearts.
+  const { isFavorite, toggle: toggleFavorite } = useSongFavorite(song);
 
   return (
     <>
@@ -107,17 +108,20 @@ const ExternalSongRowView: React.FC<{
           <View style={styles.rowRight}>
             <Touchable
               accessibilityRole="button"
-              accessibilityLabel={t(isFavoriteExternal ? 'a11y.rows.removeFromFavorites' : 'a11y.rows.addToFavorites', { title: song.title })}
-              onPress={() => toggleFavoriteExternal({
-                externalIds: song.externalIds,
-                title: song.title,
-                artist: song.artist.name || albumArtist,
-                cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+              accessibilityLabel={t(isFavorite ? 'a11y.rows.removeFromFavorites' : 'a11y.rows.addToFavorites', { title: song.title })}
+              onPress={() => toggleFavorite({
+                t,
+                quiet: true,
+                favorite: {
+                  title: song.title,
+                  artist: song.artist.name || albumArtist,
+                  cover: song.album.cover.kind === 'none' ? song.cover : song.album.cover,
+                },
               })}
               hitSlop={hitSlopFor(18)}
               style={styles.favoriteBtn}
             >
-              <Heart size={icons.inline} color={isFavoriteExternal ? statusColor.favorite : colors.secondary} fill={isFavoriteExternal ? statusColor.favorite : 'none'} />
+              <Heart size={icons.inline} color={isFavorite ? statusColor.favorite : colors.secondary} fill={isFavorite ? statusColor.favorite : 'none'} />
             </Touchable>
             <Touchable
               accessibilityRole="button"
