@@ -4,7 +4,6 @@ import type { Want } from '@/state/redux/slices/wantsSlice';
 import {
   selectWantsForActiveServer,
   selectIsWanted,
-  selectWantCountForActiveServer,
 } from './wantsSelectors';
 
 function stateWith(byServer: Record<string, Want[]>, activeServerId: string | null): RootState {
@@ -45,15 +44,5 @@ describe('wantsSelectors', () => {
     expect(selectIsWanted('w1' as LocalId)(state)).toBe(true);
     expect(selectIsWanted('w2' as LocalId)(state)).toBe(false);
     expect(selectIsWanted('missing' as LocalId)(state)).toBe(false);
-  });
-
-  it('selectWantCountForActiveServer counts only the active server', () => {
-    const state = stateWith({ s1: [want('w1'), want('w2')], s2: [want('w3')] }, 's1');
-    expect(selectWantCountForActiveServer(state)).toBe(2);
-  });
-
-  it('selectWantCountForActiveServer is 0 with no active server', () => {
-    const state = stateWith({ s1: [want('w1')] }, null);
-    expect(selectWantCountForActiveServer(state)).toBe(0);
   });
 });

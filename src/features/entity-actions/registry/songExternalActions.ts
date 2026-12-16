@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Bookmark, Play, Download, CloudDownload, ChevronRight, Link, Disc, Mic2 } from 'lucide-react-native';
+import { Heart, Play, Download, CloudDownload, ChevronRight, Link, Disc, Mic2 } from 'lucide-react-native';
 import type { Song } from '@/domain/entities/Song';
 import { iconSize, spacing, statusColor } from '@/constants/design';
 import type { ActionDef, BaseActionContext } from '../types';
@@ -75,19 +75,6 @@ export const songExternalActions: ActionDef<Ctx>[] = [
     visible: ctx => ctx.isInLibrary,
     enabled: () => false,
     invoke: () => {},
-  },
-  {
-    id: 'want',
-    label: ctx => ctx.t(ctx.isWanted ? 'externalAlbum.menu.wanted' : 'externalAlbum.menu.want'),
-    // A bookmark, never a second heart: the row above owns the heart, and a
-    // want is a different promise — it starts nothing on its own.
-    icon: ctx => React.createElement(Bookmark, {
-      size: iconSize.loader,
-      color: ctx.isWanted ? statusColor.success : ctx.colors.secondary,
-      fill: ctx.isWanted ? statusColor.success : 'none',
-    }),
-    visible: ctx => !ctx.isInLibrary && !!ctx.song.localId,
-    invoke: ctx => ctx.handlers.toggleWant(),
   },
   {
     id: 'getSong',

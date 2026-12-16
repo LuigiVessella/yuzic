@@ -302,6 +302,6 @@ describe('usePlaylistScreenModel — offline fallback', () => {
       'local:song:ext:deezer:external-track',
     ]);
     expect(result.current.playlist?.songIds).toEqual(result.current.songs.map(item => item.localId));
-    expect(result.current.playlist?.songCount).toBe(4);
+    expect(result.current.playlist?.songCount).toBe(2);
   });
 });

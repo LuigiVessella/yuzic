@@ -29,7 +29,6 @@ jest.mock('./useLibrarySummary', () => ({
     genres: { count: 0, covers: [] },
     downloaded: { count: 0, covers: [] },
     downloads: { count: undefined, covers: [] },
-    wants: { count: undefined, covers: [] },
   }),
 }));
 
@@ -38,7 +37,7 @@ describe('Library entry rows', () => {
     const view = await render(<LibraryEntryRows />);
     expect(view.getByText('library.sections.collection')).toBeTruthy();
     expect(view.getByText('library.sections.browse')).toBeTruthy();
-    for (const key of ['playlists', 'albums', 'artists', 'tracks', 'genres', 'downloaded', 'downloads', 'wants']) {
+    for (const key of ['playlists', 'albums', 'artists', 'tracks', 'genres', 'downloaded', 'downloads']) {
       expect(view.getByTestId(`library-entry-${key}`)).toBeTruthy();
     }
   });

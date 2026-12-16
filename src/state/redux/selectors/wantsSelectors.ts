@@ -11,11 +11,6 @@ export const selectWantsForActiveServer = createSelector(
     (activeServerId ? byServer[activeServerId] ?? EMPTY_WANTS : EMPTY_WANTS)
 );
 
-export const selectWantCountForActiveServer = createSelector(
-  [selectWantsForActiveServer],
-  (wants): number => wants.length
-);
-
 /**
  * Curried selector: `selectIsWanted(localId)(state)`. Matches the repo's
  * `createSelector`-based factory pattern used for per-id lookups.

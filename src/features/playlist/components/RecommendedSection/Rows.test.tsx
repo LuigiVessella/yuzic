@@ -3,6 +3,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import type { Song } from '@/domain/entities/Song';
 import type { FavoriteExternal } from '@/state/redux/slices/favoritesExternalSlice';
 import type { Want } from '@/state/redux/slices/wantsSlice';
+import { FAVORITES_ID } from '@/constants/favorites';
 
 const mockDownload = jest.fn();
 const mockStar = jest.fn().mockResolvedValue(undefined);
@@ -162,5 +163,21 @@ describe('LocalRow favorite contract', () => {
     await fireEvent.press(screen.getByLabelText('a11y.rows.addToFavorites'));
 
     expect(mockStar).toHaveBeenCalledWith(serverSong);
+  });
+});
+
+describe('LocalRow add-to-playlist inside Favorites', () => {
+  it('hides the "add to playlist" button when inside the Preferiti collection', async () => {
+    const screen = await render(<LocalRow song={serverSong} playlistId={FAVORITES_ID} />);
+
+    expect(screen.queryByLabelText('a11y.playlist.addSong')).toBeNull();
+    // The heart stays: it is the only add/remove control for the collection.
+    expect(screen.getByLabelText('a11y.rows.addToFavorites')).toBeTruthy();
+  });
+
+  it('keeps the "add to playlist" button for an ordinary playlist', async () => {
+    const screen = await render(<LocalRow song={serverSong} playlistId="playlist-1" />);
+
+    expect(screen.queryByLabelText('a11y.playlist.addSong')).toBeTruthy();
   });
 });

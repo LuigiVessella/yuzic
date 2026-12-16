@@ -155,7 +155,10 @@ function buildFavoritesDetail(
     isOwned: true,
     // The queue is made of tracks, so membership lists tracks and nothing else.
     songIds: songs.map(song => song.localId),
-    songCount: songs.length + albums.length + artists.length,
+    // `songCount` is the playlist's track count (see `Playlist.songCount`):
+    // albums and artists sit beside the tracks in the collection but are not
+    // queue members, so they are not counted here.
+    songCount: songs.length,
   };
   return { playlist, songs, albums, artists };
 }

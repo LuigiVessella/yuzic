@@ -261,10 +261,13 @@ describe('AlbumOptions', () => {
     expect(view.queryByText('externalOptions.openInSource')).toBeNull();
   });
 
-  it('renders parallel Want and Get actions for an external album (no downloader connected)', async () => {
+  it('offers Favorite and the not-connected row, never Want, for an external album without a downloader', async () => {
     const view = await render(<AlbumOptions ref={null as any} album={externalAlbum} />);
     expect(view.getByText('externalAlbum.menu.noServiceConnected')).toBeTruthy();
-    expect(view.getByText('externalAlbum.menu.want')).toBeTruthy();
+    // The heart is the only save control: Want is no longer offered.
+    expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
+    expect(view.queryByText('externalAlbum.menu.wanted')).toBeNull();
+    expect(view.getByText('albumOptions.actions.favorite')).toBeTruthy();
     // Library-only actions must not appear.
     expect(view.queryByText('albumOptions.actions.play')).toBeNull();
     expect(view.queryByText('albumOptions.actions.goToAlbum')).toBeNull();
@@ -274,32 +277,8 @@ describe('AlbumOptions', () => {
     useAnyAlbumDownloaderConnected.mockReturnValue(true);
     const view = await render(<AlbumOptions ref={null as any} album={externalAlbum} />);
     expect(view.getByText('externalAlbum.menu.get')).toBeTruthy();
-    expect(view.getByText('externalAlbum.menu.want')).toBeTruthy();
-  });
-
-  it('dispatches addWant (and no download) when tapping Want, save-only', async () => {
-    useAnyAlbumDownloaderConnected.mockReturnValue(true);
-    const view = await render(<AlbumOptions ref={null as any} album={externalAlbum} />);
-    view.getByText('externalAlbum.menu.want').props.onPress();
-
-    expect(mockDispatch).toHaveBeenCalledTimes(1);
-    const action = mockDispatch.mock.calls[0][0];
-    expect(action.type).toBe('wants/addWant');
-    expect(action.payload).toMatchObject({
-      serverId: 'server-1',
-      want: expect.objectContaining({ unit: 'album', title: 'External Album', artist: 'External Artist' }),
-    });
-  });
-
-  it('shows the toggled Wanted state and dispatches removeWant when already wanted', async () => {
-    mockIsWanted.mockReturnValue(true);
-    const view = await render(<AlbumOptions ref={null as any} album={externalAlbum} />);
+    // Want remains absent even when acquisition is available.
     expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
-    expect(view.getByText('externalAlbum.menu.wanted')).toBeTruthy();
-
-    view.getByText('externalAlbum.menu.wanted').props.onPress();
-    expect(mockDispatch).toHaveBeenCalledTimes(1);
-    expect(mockDispatch.mock.calls[0][0].type).toBe('wants/removeWant');
   });
 
   // The "no localId" case this used to cover is no longer representable:

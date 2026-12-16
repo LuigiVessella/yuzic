@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Bookmark, CloudDownload, ChevronRight, Link, Share2, SquareArrowOutUpRight, User } from 'lucide-react-native';
+import { Heart, CloudDownload, ChevronRight, Link, Share2, SquareArrowOutUpRight, User } from 'lucide-react-native';
 import type { Album } from '@/domain/entities/Album';
 import { iconSize, spacing, statusColor } from '@/constants/design';
 import type { ActionDef, BaseActionContext } from '../types';
@@ -75,21 +75,6 @@ export const albumExternalActions: ActionDef<Ctx>[] = [
     visible: ctx => ctx.status.kind === 'downloading' || ctx.status.kind === 'queued' || ctx.status.kind === 'processing',
     enabled: () => false,
     invoke: () => {},
-  },
-  {
-    id: 'want',
-    label: ctx => ctx.t(ctx.isWanted ? 'externalAlbum.menu.wanted' : 'externalAlbum.menu.want'),
-    // A bookmark, not a second heart: in this sheet the heart is the Favourite
-    // and means only that. Wanting is a different promise — it starts nothing —
-    // and two hearts a row apart, one red and one green, is the pair a listener
-    // has to decode every time.
-    icon: ctx => React.createElement(Bookmark, {
-      size: sz,
-      color: ctx.isWanted ? statusColor.success : ctx.colors.secondary,
-      fill: ctx.isWanted ? statusColor.success : 'none',
-    }),
-    visible: ctx => ctx.status.kind === 'none' && !!ctx.album.localId,
-    invoke: ctx => ctx.handlers.toggleWant(),
   },
   {
     id: 'get',

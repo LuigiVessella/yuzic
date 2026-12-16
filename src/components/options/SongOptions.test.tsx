@@ -237,7 +237,7 @@ describe('SongOptions', () => {
     expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
   });
 
-  it('renders parallel Want and Get actions for an external song (no downloader connected)', async () => {
+  it('offers Favorite and Get, never Want, for an external song without a downloader', async () => {
     const view = await render(
       <SongOptions
         ref={null as any}
@@ -247,7 +247,9 @@ describe('SongOptions', () => {
       />
     );
     expect(view.getByText('External Song')).toBeTruthy();
-    expect(view.getByText('externalAlbum.menu.want')).toBeTruthy();
+    // The heart is the only save control: Want is no longer offered in any menu.
+    expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
+    expect(view.queryByText('externalAlbum.menu.wanted')).toBeNull();
     // Library-only actions must not appear.
     expect(view.queryByText('songOptions.actions.addToPlaylist')).toBeNull();
     expect(view.queryByText('songOptions.actions.instantMix')).toBeNull();
@@ -267,47 +269,8 @@ describe('SongOptions', () => {
     );
     expect(view.getByText('externalAlbum.menu.get')).toBeTruthy();
     expect(view.getByText('externalAlbum.menu.getSong')).toBeTruthy();
-    expect(view.getByText('externalAlbum.menu.want')).toBeTruthy();
-  });
-
-  it('dispatches addWant (and no download) when tapping Want, save-only', async () => {
-    useAnyDownloaderConnected.mockReturnValue(true);
-    useAnyTrackDownloaderConnected.mockReturnValue(true);
-    const view = await render(
-      <SongOptions
-        ref={null as any}
-        selectedSong={externalSong}
-        albumTitle="External Album"
-        albumArtist="External Artist"
-      />
-    );
-    view.getByText('externalAlbum.menu.want').props.onPress();
-
-    expect(mockDispatch).toHaveBeenCalledTimes(1);
-    const action = mockDispatch.mock.calls[0][0];
-    expect(action.type).toBe('wants/addWant');
-    expect(action.payload).toMatchObject({
-      serverId: 'server-1',
-      want: expect.objectContaining({ unit: 'track', title: 'External Song', artist: 'External Artist' }),
-    });
-  });
-
-  it('shows the toggled Wanted state and dispatches removeWant when already wanted', async () => {
-    mockIsWanted.mockReturnValue(true);
-    const view = await render(
-      <SongOptions
-        ref={null as any}
-        selectedSong={externalSong}
-        albumTitle="External Album"
-        albumArtist="External Artist"
-      />
-    );
+    // Want remains absent even when acquisition is available.
     expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
-    expect(view.getByText('externalAlbum.menu.wanted')).toBeTruthy();
-
-    view.getByText('externalAlbum.menu.wanted').props.onPress();
-    expect(mockDispatch).toHaveBeenCalledTimes(1);
-    expect(mockDispatch.mock.calls[0][0].type).toBe('wants/removeWant');
   });
 
   // The "no externalSource / no stable localId" case this used to cover is

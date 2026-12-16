@@ -14,7 +14,7 @@ prova mancante sul binario specifico.
 | Android Auto | **Controlli nativi allineati; collaudo DHU/device pendente** | Next/Previous condividono `EngineCore` con lock screen e notifica; soltanto i successori nativi pronti sono comandabili senza JS. [Report P1/P2/P3](../phases/Yuzic-P1P2P3-Playback-Reliability-20261212.md). Nessuna deduzione di compatibilità dalla sola presenza del servizio o dalle fixture. |
 | Studio UI 2.0 — sviluppi successivi | **Oltre Home/Settings: progettazione separata** | [Design e audit](../design/README.md); 6C.1 e 6C.3 integrate, ulteriori redesign richiedono un mandato circoscritto. |
 | Music Intelligence, profilo e raccolte unificate | **W1 wish list unificata integrata sul branch (Hub reale); resto oltre Home/Settings e progettazione separata** | [W1 — integrazione Hub reale](../phases/Yuzic-W1-Unified-Wishlist-20261211.md) — **SOURCE PASS**: contratto `/v1/acquisitions` implementato e testato su fixture, gate automatici verdi, nessun Get reale inviato e collaudo device aperto. Nessuna nuova importazione della cronologia né route di reporting. Gli studi e le dipendenze dal feed di contesto restano nel §13 della [chiusura 6C.3](../phases/Yuzic-6C.3-Closure-20261209.md); ulteriori redesign richiedono un mandato circoscritto. |
-| Preferiti Universali — raccolta unica e cuore riconciliato | **SOURCE PASS con correzioni · APK sospesa per decisione del proprietario · collaudo device aperto** | [Implementazione e correzioni](../phases/Yuzic-Favorites-Unified-Collection-Implementation.md). La prima stesura e il commit `93f233df` non erano verdi: nove regressioni di comportamento più tre difetti che i gate non avevano misurato — `src/locales/it.json` **non parsabile** (quindi `locales.test.ts` rossa su quel commit), un `ids.deezerId` nel codice di feature e `app/_layout.tsx` fuori budget di forma, questi ultimi due mai eseguiti perché `architecture:check` è una catena `&&`. Ora una sola lettura (`useFavoriteRecord`), un solo scrittore (`useSongFavorite`), Want reso `Bookmark` e non un secondo cuore, marcatore di migrazione persistito e validato. Jest 471 suite / 4.149 test, TypeScript e lint senza output, architecture 8/8 davvero. Commit locale separato su `feature/6c.2b-details-visual`: nessun push, merge, tag o build. |
+| Preferiti Universali — raccolta unica e cuore riconciliato | **SOURCE PASS con correzioni · APK integrata costruita, non installata · collaudo device aperto** | [Implementazione e correzioni](../phases/Yuzic-Favorites-Unified-Collection-Implementation.md). La prima stesura e il commit `93f233df` non erano verdi: nove regressioni di comportamento più tre difetti che i gate non avevano misurato — `src/locales/it.json` **non parsabile** (quindi `locales.test.ts` rossa su quel commit), un `ids.deezerId` nel codice di feature e `app/_layout.tsx` fuori budget di forma, questi ultimi due mai eseguiti perché `architecture:check` è una catena `&&`. Ora una sola lettura (`useFavoriteRecord`), un solo scrittore (`useSongFavorite`), Want reso `Bookmark` e non un secondo cuore, marcatore di migrazione persistito e validato. Jest 471 suite / 4.149 test, TypeScript e lint senza output, architecture 8/8 davvero. Commit locale separato su `feature/6c.2b-details-visual`: nessun push, merge o tag. Il giorno stesso il proprietario ha autorizzato la build integrata con il prefetch: [APK `Favorites-Prefetch-test-r1`](../phases/Yuzic-Favorites-Prefetch-APK-Test-20261215.md), gate 471/4.150, non installata. |
 | P1/P2/P3 — integrità coda, MediaSession, Android Auto | **SOURCE PASS · APK `P1P2P3-test-r1` costruita · collaudi Samsung/DHU aperti** | [Report P1/P2/P3](../phases/Yuzic-P1P2P3-Playback-Reliability-20261212.md): P1 conserva la coda logica davanti a snapshot nativi ridotti senza resurrezione di rimozioni genuine; P2 allinea Next/Previous alla coda preparata e P3 mantiene il confine pending/JS. Jest 466/4.098, engine JVM 10/55 e architecture 8/8 verdi. APK dal commit `80f66d6f`, `dirty:false`, SHA-256 `9814c0f207a6d63d0af55c46551ce9efe56bc6b4590ebf310e770022d8b1d5c2`. Nessun dispositivo collegato: nessuna installazione o PASS funzionale dedotto. |
 
 ## Chiusura dell'incremento 6C.3 — 9 dicembre 2026
@@ -143,6 +143,82 @@ Prossimo gate, in carico al proprietario: coerenza del cuore fra Home, Discovery
 Search, Album, Artist, Playlist, Coda e Player; riproduzione della playlist
 mista; un Get reale dal `RecommendedSection` con solo il Hub; poi la decisione
 se rimuovere l'ingresso separato *Desideri*.
+
+## Preferiti + Prefetch — APK Test integrata r1 — 15 dicembre 2026
+
+Stesso branch, stesso working tree, un solo artefatto: l'APK contiene i Preferiti
+Universali di `d1ea88c7` **e** il delta prefetch non committato
+(`bridgeContinuation`, `PlayingContext`, `usePlayerSetup` e le loro doc). Nessun
+lavoro di isolamento, nessun reset, nessun branch o worktree, nessun bump —
+`2.19.1-lv.1-test`/59, package `com.arinora.rawarr.test` e certificato Test
+`fac61745…` immutati, ricontrollati con `aapt dump badging` e
+`apksigner verify --print-certs`. Esito **BUILD PASS · DEVICE PENDING**.
+
+Gate rieseguiti sul tree integrato (`build/favorites-prefetch-apk/`): Jest
+**471 suite / 4.150 test** passati, TypeScript, lint e `git diff --check` exit 0,
+`architecture:check` **8/8** con allowlist invariata, `patch-package` e
+reverse-apply su entrambe le patch exit 0. Suite JVM di `yuzic-engine` non
+eseguibili da qui: l'engine arriva da npm a `1.3.2` e non esiste un clone locale;
+il delta non tocca codice nativo.
+
+Il preflight ha trovato e chiuso un difetto reale nell'aggancio del prefetch:
+`usePlayerSetup` teneva `onActive` fra le dipendenze dell'effetto `AppState`, e
+poiché il provider passa una closure nuova a ogni render — che si ripete a ogni
+campionamento di posizione — la sottoscrizione veniva ricostruita a ogni campione,
+con una finestra in cui il rientro foreground non era ascoltato da nessuno. Ora il
+callback passa da `useLatestRef` e il comportamento è vincolato da un nuovo test di
+regressione. Da qui il +1 nei test totali.
+
+`build/Yuzic-Test-2.19.1-lv.1-fase-Favorites-Prefetch-test-r1-arm64.apk` in
+`build/favorites-prefetch-apk/`, SHA-256
+`1403cc67d99d8c2425afa934fde00da396831a19c94e95801ef1a87b270259fc`, commit
+`d1ea88c7`, **`dirty: true` dichiarato**: gli hash citati dai record precedenti
+non sono più risolvibili dopo la pulizia della storia del 13 dicembre
+(`git cat-file -t 80f66d6f…` → oggetto inesistente), quindi la provenance di
+un'APK si stabilisce da commit *e* manifesto dei sorgenti sporchi
+(`source-manifest.txt`), non dal solo commit. Il puntatore
+`build/current-test-apk.json` resta a `P1P2P3-test-r1`: si muove solo dopo
+un'installazione verificata.
+
+Prossimo gate, in carico al proprietario: collegare l'SM-S9420, installare con
+`adb -s <seriale> install -r`, poi i Casi A–E dei Preferiti (raccolta mista,
+cuore fra Home/Discovery/Search/Artist/Album/Playlist/Coda/Player, migrazione
+Desideri persistente al riavvio, brano esterno con Get confermato, riconciliazione
+senza doppi) e la sequenza prefetch letta da Settings → Diagnostica
+(`[playback] autoplay pipeline`, stage `bridge-preparation` → `bridge-ready` →
+`native-projection`). Percorsi esatti e risultati da osservare in
+[Yuzic-Favorites-Prefetch-APK-Test-20261215.md](../phases/Yuzic-Favorites-Prefetch-APK-Test-20261215.md).
+L'ingresso separato *Desideri* è stato rimosso dalla navigazione (Library); la route
+`/wantsView` resta come compatibilità ma non è più raggiungibile dall'interfaccia.
+
+## Correzioni definitive: Preferiti, Desideri, Artwork, Conteggi — 16 dicembre 2026
+
+Mandato correttivo sui sorgenti, stesso branch `feature/6c.2b-details-visual`, nessun
+nuovo branch o worktree, nessuna build APK in questa fase, nessun push/merge/tag.
+Il delta prefetch (`bridgeContinuation`, `PlayingContext`, `usePlayerSetup`) resta
+intatto nel working tree e non è toccato.
+
+### Correzioni codice
+- **Doppia azione nel Preferiti (P0):** `LocalRow` (`RecommendedSection/Rows.tsx`) nasconde il pulsante `+` «Aggiungi a playlist» quando `playlistId === FAVORITES_ID`; il cuore (`useSongFavorite`) resta l'unico comando aggiungi/rimuovi. Fuori da Preferiti il `+` resta per le vere playlist. `PlaylistList` esclude già `FAVORITES_ID`; invariato.
+- **Rimozione Desideri (P0):** rimossa l'entry `wants` da `LibraryEntryRows.tsx` e `COUNT_KEY.wants`; `'wants'` rimosso da `LibraryEntryKey` e da `useLibrarySummary` (selettori `wants` ora inutilizzati lì e rimosso `selectWantCountForActiveServer`, ora solo test). Azioni `want` rimosse dai registri `songExternalActions`, `artistExternalActions`, `albumExternalActions`. `wantsSlice`, `WantGetRecord`, `jobRef`, idempotenza, `GetReviewSheet`, `useHubWants`, `useWantRowStatus`, `useWantArrivalWatcher`, riconciliazione e Get attivi/falliti/completati sono preservati. Route `/wantsView` mantenuta come compatibilità, non raggiungibile dall'UI. `WantsScreen` non cancellata.
+- **Artwork (P0):** diagnosi circoscritta di `favoriteExternalToSong.ts`, `coverResolution.ts`, `MediaListRow.tsx`, `MediaImage`. `favoriteExternalToSong` passa `favorite.cover` attraverso senza sovrascrivere una cover valida; l'album resta intenzionalmente senza id/titolo (nessun matching per somiglianza di titolo). Nessun bug lato client trovato che giustifichi un nuovo provider o Cover Art Archive: l'assenza dipende dai dati (cover non salvata al momento del cuore / non esposta dal server). Verifica dispositivo ancora necessaria per Daft Punk e Sintetico.
+- **Conteggio Preferiti (P1):** `usePlaylistScreenModel` imposta `songCount` a `songs.length` (tracce solo), coerente con l'header (`songs.length`) e con il contratto `Playlist.songCount`; album e artisti restano righe separate, non trasformati in brani.
+
+### Test automatici
+- `Rows.test.tsx`: `+` assente in Preferiti, presente altrove; cuore sempre presente.
+- `LibraryEntryRows.test.tsx`: entry `wants` assente.
+- `actionRegistry.test.ts`, `SongOptions/ArtistOptions/AlbumOptions.test.tsx`, `useEntityActions.test.tsx`: `want` non più risolto; cuore singolo per foglio.
+- `usePlaylistScreenModel.test.tsx`: `songCount` = tracce.
+- `wantsSelectors.test.ts`: rimosso `selectWantCountForActiveServer`.
+- Jest 471 suite / 4146 test verdi; `tsc --noEmit`, `lint`, `architecture:check` 8/8, `git diff --check`, `patch-package --error-on-fail` verdi.
+
+### Artwork
+- Verificato nel codice: nessun sovrascrittura di cover valida, risoluzione invocata all'arrivo, nessun riciclo difettoso (`key` stabile su `localId`).
+- Da verificare su dispositivo (Samsung SM-S9420): artwork Daft Punk («Il tuo mix») e Sintetico (Preferiti); comportamento cuore-Get nella raccolta mista.
+
+### Gate APK / Samsung
+- Nessuna APK costruita in questa fase (sorgenti solo).
+- Gate Samsung da eseguire dopo la prossima installazione verificata (collaudo A–E dei Preferiti, cuore fra Home/Discovery/Search/Artist/Album/Playlist/Coda/Player, sequenza prefetch).
 
 ## Ingresso in 6B — baseline storica del 2 dicembre
 

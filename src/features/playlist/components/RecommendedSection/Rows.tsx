@@ -19,6 +19,7 @@ import { canGet } from '@/features/wants/jobStatus';
 import WantStatusBadge from '@/features/wants/WantStatusBadge';
 import { selectWantsForActiveServer } from '@/state/redux/selectors/wantsSelectors';
 import { sharedIdentifier } from '@/domain/identity/matching';
+import { FAVORITES_ID } from '@/constants/favorites';
 import Touchable from '@/components/Touchable';
 import { formatDuration } from '@/components/formatDuration';
 import { hitSlopFor, spacing, statusColor } from '@/constants/design';
@@ -93,20 +94,21 @@ export const LocalRow: React.FC<LocalRowProps> = ({ song, playlistId }) => {
           >
             <Heart size={icons.secondary} color={isFavorite ? statusColor.favorite : colors.subtext} fill={isFavorite ? statusColor.favorite : 'none'} />
           </Touchable>
-          <Touchable
-            accessibilityRole="button"
-            accessibilityLabel={t(added ? 'a11y.playlist.songAdded' : 'a11y.playlist.addSong', { title: song.title })}
-            accessibilityState={{ disabled: adding || added }}
-            onPress={() => void handleAdd()}
-            hitSlop={hitSlopFor(icons.row)}
-            style={styles.actionBtn}
-            disabled={adding || added}
-          >
-            {added
-              ? <CheckCircle size={icons.secondary} color={colors.placeholder} />
-              : <CirclePlus size={icons.secondary} color={(adding || added) ? colors.placeholder : colors.subtext} />
-            }
-          </Touchable>
+          {playlistId !== FAVORITES_ID && (
+            <Touchable
+              accessibilityRole="button"
+              accessibilityLabel={t(added ? 'a11y.playlist.songAdded' : 'a11y.playlist.addSong', { title: song.title })}
+              accessibilityState={{ disabled: adding || added }}
+              onPress={() => void handleAdd()}
+              hitSlop={hitSlopFor(icons.row)}
+              style={styles.actionBtn}
+              disabled={adding || added}
+            >
+              {added
+                ? <CheckCircle size={icons.secondary} color={colors.placeholder} />
+                : <CirclePlus size={icons.secondary} color={(adding || added) ? colors.placeholder : colors.subtext} />}
+            </Touchable>
+          )}
         </View>
       }
     />

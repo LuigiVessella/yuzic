@@ -171,7 +171,7 @@ describe('ArtistOptions', () => {
   /**
    * A browsed artist cannot be played, downloaded or queued from anyone's
    * library, so the library set would be a sheet of dead rows. What it gets is
-   * Want, plus what applies to the record itself.
+   * Favorite, plus what applies to the record itself.
    */
   describe('a browsed artist', () => {
     const external: Artist = {
@@ -207,31 +207,22 @@ describe('ArtistOptions', () => {
       expect(view.queryByText('externalOptions.openInSource')).toBeNull();
     });
 
-    it('offers Want, and saves the artist without fetching anything', async () => {
+    it('offers Favorite instead of Want, and saves nothing on its own', async () => {
       const view = await render(<ArtistOptions ref={null as any} artist={external} />);
 
-      view.getByText('externalAlbum.menu.want').props.onPress();
-
-      // Saved as an artist want, carrying the cover so its row can draw one.
-      expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({
-        type: 'wants/addWant',
-        payload: expect.objectContaining({
-          serverId: 'server-1',
-          want: expect.objectContaining({ unit: 'artist', title: 'Some Artist', artist: 'Some Artist' }),
-        }),
-      }));
-      // Wanting is not acquiring: nothing else is dispatched, and no job ref
-      // is written, because no job was started.
-      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      // The heart is the only save control: Want is no longer offered in any menu.
+      expect(view.queryByText('externalAlbum.menu.want')).toBeNull();
+      expect(view.queryByText('externalAlbum.menu.wanted')).toBeNull();
+      expect(view.getByText('artistOptions.actions.favorite')).toBeTruthy();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
-    it('drops the want again when an already-wanted artist is pressed', async () => {
+    it('never shows a Wanted state, since Want no longer exists', async () => {
       mockIsWanted.mockReturnValue(true);
       const view = await render(<ArtistOptions ref={null as any} artist={external} />);
 
-      view.getByText('externalAlbum.menu.wanted').props.onPress();
-
-      expect(mockDispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'wants/removeWant' }));
+      expect(view.queryByText('externalAlbum.menu.wanted')).toBeNull();
+      expect(mockDispatch).not.toHaveBeenCalled();
     });
 
     it('says you have them instead of offering Want, for an artist in the library', async () => {

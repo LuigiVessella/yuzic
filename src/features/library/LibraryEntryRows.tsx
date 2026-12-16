@@ -10,7 +10,6 @@ import {
   Disc3,
   ArrowDownToLine,
   Download,
-  Heart,
   Link2,
   ListMusic,
   Music2,
@@ -111,12 +110,6 @@ const LibraryEntryRows: React.FC = () => {
       labelKey: 'library.downloads.title',
       icon: <Download size={size} color={color} />,
       onPress: () => router.push('/downloadsView'),
-    },
-    {
-      key: 'wants',
-      labelKey: 'library.wants.title',
-      icon: <Heart size={size} color={color} />,
-      onPress: () => router.push('/wantsView'),
     },
   ]
   if (api.radio) {
@@ -281,7 +274,6 @@ const COUNT_KEY: Record<LibraryEntryKey, string> = {
   genres: 'library.count.genres',
   downloaded: 'library.count.items',
   downloads: 'library.count.items',
-  wants: 'library.count.items',
   radio: 'library.count.stations',
   podcasts: 'library.count.podcasts',
   shares: 'library.count.shares',

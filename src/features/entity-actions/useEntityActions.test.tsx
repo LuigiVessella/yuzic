@@ -187,7 +187,7 @@ describe('useEntityActions', () => {
     const { result } = await renderHook(() => useSongExternalActions(externalSong, {
       albumTitle: 'Album', albumArtist: 'Artist', close, openAlbumGet: jest.fn(), openTrackGet: jest.fn(),
     }));
-    expect(result.current.actions.map(a => a.id)).toEqual(['favorite', 'play', 'want', 'goToAlbum', 'goToArtist']);
+    expect(result.current.actions.map(a => a.id)).toEqual(['favorite', 'play', 'goToAlbum', 'goToArtist']);
   });
 
   it('dispatches full Play and explicit preview as distinct commands', async () => {
