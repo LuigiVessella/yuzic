@@ -131,8 +131,7 @@ export function createBridgeContinuation({
     jumping = true;
     try {
       await backend.whenTransportSettles?.();
-      if (suspended || !enabled() || session.playbackGeneration() !== intent || lastMediaId !== anchor ||
-        session.currentResource()?.song.localId !== anchor || (ref && slot !== ref)) return;
+      if (suspended || !enabled() || session.playbackGeneration() !== intent || lastMediaId !== anchor || session.currentResource()?.song.localId !== anchor || (ref && slot !== ref)) return;
       const index = session.queue().findIndex(item => item.reference?.occurrenceId === id);
       if (index < 0) return;
       if (recovery) restart = bridgeRecoveryTrace(session, index, id, recovery.expires - RECOVERY_MS);
@@ -153,8 +152,7 @@ export function createBridgeContinuation({
     slot = request;
     const started = performance.now();
     const wallStarted = Date.now();
-    request.trace('bridge-preparation', { outcome: 'started', trigger,
-      automaticAttempt: trigger === 'selection' ? undefined : failedAttempts + 1 });
+    request.trace('bridge-preparation', { outcome: 'started', trigger, automaticAttempt: trigger === 'selection' ? undefined : failedAttempts + 1 });
     try {
       const prepared = await prepare(entry.song, request.controller.signal);
       if (slot !== request) {
@@ -190,9 +188,7 @@ export function createBridgeContinuation({
       reporter.commit(mediaId);
       request.phase = 'queued';
       request.leaseTimer = watchFutureBridgeLease(prepared.connection, prepared.sessionId, request.controller.signal, () => {
-        if (slot !== request) return;
-        stopPending(true);
-        pump();
+        if (slot !== request) return; stopPending(true); pump();
       });
       request.trace('native-projection', {
         outcome: 'queued',
@@ -243,6 +239,18 @@ export function createBridgeContinuation({
     if (enabled()) void refill();
   }
 
+// Rientro da background: attiva il brano ponte pronto nel motore nativo.
+function reconcileAfterResume(): void {
+  const backendActive = backend.getActiveMediaItem();
+  if (!backendActive) return;
+  if (slot && slot.phase === 'queued' && slot.prepared &&
+    slot.prepared.resource.song.localId === backendActive.mediaId) {
+    lastMediaId = backendActive.mediaId;
+    playing = true;
+    void activate(slot, slot.prepared);
+  }
+}
+
   function pump() {
     const anchor = lastMediaId;
     if (!enabled() || suspended || !anchor || session.currentResource()?.song.localId !== anchor ||
@@ -258,10 +266,7 @@ export function createBridgeContinuation({
     if (!requested && session.currentIndex() !== session.queue().length - 1) return;
     const current = session.currentResource()?.song;
     if (current?.contentKind === 'externalStream' && !reporter.isActive(anchor)) return;
-    if (!requested?.id && failedAttempts >= MAX_ATTEMPTS) {
-      if (recovery || requested) unavailable();
-      return;
-    }
+    if (!requested?.id && failedAttempts >= MAX_ATTEMPTS) { if (recovery || requested) unavailable(); return; }
     const next = nextCandidate();
     if (!next) {
       if (requested) { unavailable(); return; }
@@ -331,6 +336,7 @@ export function createBridgeContinuation({
     cancel,
     disable,
     recoverEnd,
+    reconcileAfterResume,
     dispose() { unsubscribe(); unsubscribeQueue(); suspended = true; clearWait(); stopPending(true); },
     advance(id?: string) {
       if (!enabled() || (requested && requested.id === id) || (id && !nextCandidate(id))) return;
@@ -343,10 +349,7 @@ export function createBridgeContinuation({
       switchingIntent = false;
       session.setPlayOnHandoff(play);
       requested = { id, play, timer: setTimeout(() => id ? failSelection(id) : unavailable(), RECOVERY_MS) };
-      if (slot && slot.phase !== 'ready' && expected(slot.occurrenceId)) {
-        slot.intent = intent.generation;
-        slot.manual = true;
-      }
+      if (slot && slot.phase !== 'ready' && expected(slot.occurrenceId)) { slot.intent = intent.generation; slot.manual = true; }
       else stopPending(true);
       session.setContinuationStatus({ state: 'preparing', occurrenceId: id });
       pump();
@@ -382,10 +385,7 @@ export function createBridgeContinuation({
       retirement.check();
       playing = event.playing;
       if (lastMediaId !== event.mediaId) {
-        if (slot?.phase === 'preparing' && slot.anchor !== event.mediaId) {
-          clearWait();
-          stopPending();
-        }
+        if (slot?.phase === 'preparing' && slot.anchor !== event.mediaId) { clearWait(); stopPending(); }
         if (slot?.phase === 'activating' && slot.prepared?.resource.song.localId !== event.mediaId) stopPending();
         lastMediaId = event.mediaId;
         failedAttempts = 0;

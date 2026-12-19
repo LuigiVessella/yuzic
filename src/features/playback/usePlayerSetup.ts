@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 
 import { getBackend } from '@/features/player/activeBackend';
 import { presetToBands } from '@/features/player/audioSettings';
+import { useLatestRef } from './useLatestRef';
 import { selectCrossfadeAlways, selectCrossfadeSeconds, selectEqualizerEnabled, selectEqualizerGains, selectLoudnessNormalization, selectLoudnessPreampDb } from '@/features/settings/playback/state';
 import { log } from '@/features/diagnostics/log';
 import { detailOf } from '@/features/diagnostics/errorDetail';
@@ -21,7 +22,13 @@ const playerSetUp = { current: false };
 /**
  * Brings the player up once per launch and keeps its audio settings current.
  */
-export function usePlayerSetup(): void {
+export function usePlayerSetup(onActive?: () => void): void {
+  // Kept in a ref instead of an effect dependency: the provider hands us a
+  // fresh closure on every render and that render repeats with each position
+  // sample, which would rebuild the AppState subscription — a native
+  // add/remove pair — for the whole life of the session.
+  const onActiveRef = useLatestRef(onActive);
+
   // `setCommands` is deliberately *outside* the guard. Re-asserting the
   // remote commands is the only way to reclaim the lock-screen controls from
   // anything else that has called `removeTarget(nil)` on the shared command
@@ -46,11 +53,12 @@ export function usePlayerSetup(): void {
     const subscription = AppState.addEventListener('change', state => {
       if (last.match(/inactive|background/) && state === 'active') {
         getBackend().reconcileAfterResume?.();
+        onActiveRef.current?.();
       }
       last = state;
     });
     return () => subscription.remove();
-  }, []);
+  }, [onActiveRef]);
 
   // Selected as primitives and rebuilt here rather than selected as objects:
   // a selector that constructs its result hands back a new value every render

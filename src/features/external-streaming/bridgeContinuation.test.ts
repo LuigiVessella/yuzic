@@ -429,3 +429,39 @@ it('finishes activating audio already started by native playback when Autoplay i
   expect(activateBridgeTrack).toHaveBeenCalledTimes(1);
   expect(h.play).not.toHaveBeenCalled();
 });
+
+it('reconcileAfterResume activates a bridge track the engine is already playing', async () => {
+  const h = harness();
+  h.sample(library.localId, 2);
+  await settle();
+  expect(h.prepare).toHaveBeenCalledTimes(1);
+  expect(h.addMediaItems).toHaveBeenCalledTimes(1);
+  expect(activateBridgeTrack).not.toHaveBeenCalled();
+
+  // Simula: il motore è passato a B mentre JS era sospeso (B produce audio).
+  h.sample(external.localId, 1);
+  h.getActiveMediaItem.mockReturnValue({ mediaId: external.localId });
+  h.controller.reconcileAfterResume();
+  await settle();
+
+  expect(activateBridgeTrack).toHaveBeenCalledTimes(1);
+  expect(activateBridgeTrack).toHaveBeenCalledWith(connection, 'b-session', 'b-selection', expect.anything());
+});
+
+it('reconcileAfterResume does nothing when the engine plays a different track', async () => {
+  const h = harness();
+  h.sample(library.localId, 2);
+  await settle();
+  expect(activateBridgeTrack).not.toHaveBeenCalled();
+
+  h.getActiveMediaItem.mockReturnValue({ mediaId: 'other-track' });
+  h.controller.reconcileAfterResume();
+
+  expect(activateBridgeTrack).not.toHaveBeenCalled();
+});
+
+it('reconcileAfterResume does nothing when there is no queued slot', async () => {
+  const h = harness();
+  h.controller.reconcileAfterResume();
+  expect(activateBridgeTrack).not.toHaveBeenCalled();
+});

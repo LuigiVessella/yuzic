@@ -91,14 +91,14 @@ export const PlayingProvider: React.FC<{ children: ReactNode }> = ({ children })
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const isPlaying = usePlayerIsPlaying();
 
-  usePlayerSetup();
+  const continuationRef = React.useRef<ReturnType<typeof createBridgeContinuation> | null>(null);
+  usePlayerSetup(() => continuationRef.current?.reconcileAfterResume?.());
   const bridgeConfigured = useBridgeConnection() !== null;
   const resources = usePlaybackResources(bridgeConfigured);
   useCarPlayBrowseTree(resources.resolvePlayableSong);
   const services = usePlaybackServices();
   const externalAutoplay = useSelector(selectExternalAutoplayEnabled);
   const autoplay = useSelector(selectAutoplayEnabled);
-  const continuationRef = React.useRef<ReturnType<typeof createBridgeContinuation> | null>(null);
   const recoverBridgeEnd = React.useCallback((mediaId: string) => continuationRef.current?.recoverEnd(mediaId) ?? false, []);
   const engine = usePlaybackEngine(session, resources, services, resources.externalEligible, recoverBridgeEnd);
   const { connectionInterrupted } = engine;
